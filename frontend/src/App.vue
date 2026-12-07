@@ -49,6 +49,10 @@ const applyMsg = ref('')
 const showMyApply = ref(false)
 const myApplies = ref([])
 const myApplyMsg = ref('')
+const activities = ref([])
+const notices = ref([])
+const adminNoticeForm = ref({ title: '', content: '' })
+const adminActForm = ref({ title: '', content: '', location: '', startTime: '' })
 
 function authHeaders() {
   return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token.value }
@@ -186,6 +190,7 @@ async function switchAdminTab(tab) {
   else if (tab === 'device') loadAdminDevices()
   else if (tab === 'apply') loadAdminApplies()
   else if (tab === 'user') loadAdminUsers()
+  else if (tab === 'content') loadPublicContent()
 }
 async function loadAdminReserve() {
   try { const res = await fetch('/api/admin/reservations', { headers: authHeaders() }); const data = await res.json(); adminList.value = Array.isArray(data) ? data : []; if (!Array.isArray(data)) adminMsg.value = data.message || '无权限' }
@@ -233,10 +238,29 @@ async function toggleUser(id, status) {
   catch (e) { adminMsg.value = '操作失败' }
 }
 
+async function loadPublicContent() {
+  try { const a = await fetch('/api/activities'); activities.value = await a.json() } catch (e) {}
+  try { const n = await fetch('/api/notices'); notices.value = await n.json() } catch (e) {}
+}
+async function createNotice() {
+  if (!adminNoticeForm.value.title) { adminMsg.value = '公告标题不能为空'; return }
+  try { const res = await fetch('/api/notices', { method: 'POST', headers: authHeaders(), body: JSON.stringify(adminNoticeForm.value) }); const d = await res.json(); adminMsg.value = d.message; if (d.code === 200) { adminNoticeForm.value = { title: '', content: '' }; loadPublicContent() } } catch (e) { adminMsg.value = '发布失败' }
+}
+async function deleteNotice(id) {
+  try { const res = await fetch('/api/notices/' + id, { method: 'DELETE', headers: authHeaders() }); const d = await res.json(); adminMsg.value = d.message; if (d.code === 200) loadPublicContent() } catch (e) {}
+}
+async function createActivity() {
+  if (!adminActForm.value.title) { adminMsg.value = '活动标题不能为空'; return }
+  try { const res = await fetch('/api/activities', { method: 'POST', headers: authHeaders(), body: JSON.stringify(adminActForm.value) }); const d = await res.json(); adminMsg.value = d.message; if (d.code === 200) { adminActForm.value = { title: '', content: '', location: '', startTime: '' }; loadPublicContent() } } catch (e) { adminMsg.value = '发布失败' }
+}
+async function deleteActivity(id) {
+  try { const res = await fetch('/api/activities/' + id, { method: 'DELETE', headers: authHeaders() }); const d = await res.json(); adminMsg.value = d.message; if (d.code === 200) loadPublicContent() } catch (e) {}
+}
+
 const statusText = s => ({ PENDING: '待审核', APPROVED: '已通过', REJECTED: '已拒绝', CANCELED: '已取消', CHECKED: '已签到', RETURNED: '已归还' }[s] || s)
 const levelText = l => ({ 1: '普通', 2: '重要', 3: '核心' }[l] || '普通')
 
-onMounted(loadVenues)
+onMounted(() => { loadVenues(); loadPublicContent() })
 </script>
 
 <template>
@@ -281,6 +305,26 @@ onMounted(loadVenues)
         <div class="book-tip">点击预约 →</div>
       </article>
     </main>
+
+    <section class="content-sec">
+      <div class="sec-col">
+        <h3 class="sec-title">📣 公告</h3>
+        <p v-if="notices.length === 0" class="tip">暂无公告</p>
+        <div v-for="n in notices" :key="n.id" class="notice-item">
+          <div class="notice-title">{{ n.title }}</div>
+          <div class="notice-body">{{ n.content }}</div>
+        </div>
+      </div>
+      <div class="sec-col">
+        <h3 class="sec-title">🚀 科创活动</h3>
+        <p v-if="activities.length === 0" class="tip">暂无活动</p>
+        <div v-for="a in activities" :key="a.id" class="notice-item">
+          <div class="notice-title">{{ a.title }}</div>
+          <div class="notice-body">{{ a.content }}</div>
+          <div class="notice-meta">📍 {{ a.location }} · 🕐 {{ a.startTime }}</div>
+        </div>
+      </div>
+    </section>
 
     <!-- 登录 -->
     <div v-if="showAuth" class="mask" @click.self="showAuth = false">
@@ -416,8 +460,34 @@ onMounted(loadVenues)
           <span class="tab" :class="{ active: adminTab === 'device' }" @click="switchAdminTab('device')">设备管理</span>
           <span class="tab" :class="{ active: adminTab === 'apply' }" @click="switchAdminTab('apply')">申领审批</span>
           <span class="tab" :class="{ active: adminTab === 'user' }" @click="switchAdminTab('user')">用户管理</span>
+          <span class="tab" :class="{ active: adminTab === 'content' }" @click="switchAdminTab('content')">活动公告</span>
         </div>
         <p v-if="adminMsg" class="msg ok-msg">{{ adminMsg }}</p>
+
+        <div v-if="adminTab === 'content'">
+          <div class="formgrid">
+            <input v-model="adminNoticeForm.title" class="ipt" placeholder="公告标题" />
+            <input v-model="adminNoticeForm.content" class="ipt" placeholder="公告内容" />
+            <button class="btn full2" @click="createNotice">发布公告</button>
+          </div>
+          <div class="formgrid">
+            <input v-model="adminActForm.title" class="ipt" placeholder="活动标题" />
+            <input v-model="adminActForm.content" class="ipt" placeholder="活动内容" />
+            <input v-model="adminActForm.location" class="ipt" placeholder="活动地点" />
+            <input v-model="adminActForm.startTime" class="ipt" type="datetime-local" />
+            <button class="btn full2" @click="createActivity">发布活动</button>
+          </div>
+          <ul class="mylist">
+            <li v-for="n in notices" :key="'n' + n.id">
+              <span class="badge">公告</span><span class="mi strong">{{ n.title }}</span>
+              <button class="link" @click="deleteNotice(n.id)">删除</button>
+            </li>
+            <li v-for="a in activities" :key="'a' + a.id">
+              <span class="badge">活动</span><span class="mi strong">{{ a.title }}</span>
+              <button class="link" @click="deleteActivity(a.id)">删除</button>
+            </li>
+          </ul>
+        </div>
 
         <div v-if="adminTab === 'reserve'">
           <p v-if="adminList.length === 0" class="tip">暂无预约</p>
@@ -584,4 +654,11 @@ body { font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; background: #f
 .devfoot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
 .stock { font-size: 13px; color: #27ae60; }
 .stock.low { color: #e74c3c; font-weight: 600; }
+.content-sec { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 34px; }
+.sec-col { background: #fff; border-radius: 14px; padding: 20px; box-shadow: 0 4px 18px rgba(0,0,0,.06); }
+.sec-title { font-size: 17px; margin-bottom: 14px; color: #2c3e50; }
+.notice-item { padding: 10px 0; border-bottom: 1px solid #f0f3f7; }
+.notice-title { font-weight: 600; color: #2c3e50; margin-bottom: 4px; }
+.notice-body { font-size: 13px; color: #777; line-height: 1.6; }
+.notice-meta { font-size: 12px; color: #2b8ff5; margin-top: 4px; }
 </style>
