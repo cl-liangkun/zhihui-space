@@ -1,5 +1,6 @@
 <script setup>
 import { ref, onMounted, watch } from 'vue'
+import QRCode from 'qrcode'
 
 const token = ref(localStorage.getItem('zhihui_token'))
 const user = ref(JSON.parse(localStorage.getItem('zhihui_user') || 'null'))
@@ -17,88 +18,78 @@ const bookingDate = ref(new Date().toISOString().slice(0, 10))
 const calendar = ref([])
 const selectedSlot = ref(null)
 const bookingMsg = ref('')
+const purpose = ref('')
+const attendees = ref(0)
+const projectName = ref('')
 
 const showMy = ref(false)
 const myList = ref([])
 const myMsg = ref('')
 
 const showAdmin = ref(false)
+const adminTab = ref('reserve')
 const adminList = ref([])
 const adminMsg = ref('')
+const adminVenues = ref([])
+const adminUsers = ref([])
+const adminDevices = ref([])
+const adminApplies = ref([])
+const venueForm = ref({ name: '', type: '教室', level: 1, location: '', capacity: 0, description: '' })
+const deviceForm = ref({ name: '', code: '', type: '电脑', quantity: 0, description: '' })
+
+const qrRes = ref(null)
+const qrImg = ref('')
+
+const devices = ref([])
+const showDevices = ref(false)
+const applyDevice = ref(null)
+const applyQty = ref(1)
+const applyReason = ref('')
+const applyMsg = ref('')
+const showMyApply = ref(false)
+const myApplies = ref([])
+const myApplyMsg = ref('')
 
 function authHeaders() {
   return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token.value }
 }
 
 async function loadVenues() {
-  loading.value = true
-  error.value = ''
-  try {
-    const res = await fetch('/api/venues')
-    venues.value = await res.json()
-  } catch (e) {
-    error.value = '加载失败：' + e.message
-  } finally {
-    loading.value = false
-  }
+  loading.value = true; error.value = ''
+  try { const res = await fetch('/api/venues'); venues.value = await res.json() }
+  catch (e) { error.value = '加载失败：' + e.message }
+  finally { loading.value = false }
 }
 
-function openAuth(register) {
-  showAuth.value = true
-  isRegister.value = register
-  authMsg.value = ''
-}
+function openAuth(register) { showAuth.value = true; isRegister.value = register; authMsg.value = '' }
 
 async function submitAuth() {
   authMsg.value = ''
-  if (!form.value.username || !form.value.password) {
-    authMsg.value = '用户名和密码不能为空'
-    return
-  }
+  if (!form.value.username || !form.value.password) { authMsg.value = '用户名和密码不能为空'; return }
   const url = isRegister.value ? '/api/auth/register' : '/api/auth/login'
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(form.value)
-    })
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form.value) })
     const data = await res.json()
-    if (data.code !== 200) {
-      authMsg.value = data.message
-      return
-    }
-    if (isRegister.value) {
-      authMsg.value = '注册成功，请登录'
-      isRegister.value = false
-      return
-    }
+    if (data.code !== 200) { authMsg.value = data.message; return }
+    if (isRegister.value) { authMsg.value = '注册成功，请登录'; isRegister.value = false; return }
     localStorage.setItem('zhihui_token', data.token)
     localStorage.setItem('zhihui_user', JSON.stringify(data.user))
-    token.value = data.token
-    user.value = data.user
-    showAuth.value = false
-    form.value = { username: '', password: '', nickname: '' }
-  } catch (e) {
-    authMsg.value = '请求失败：' + e.message
-  }
+    token.value = data.token; user.value = data.user
+    showAuth.value = false; form.value = { username: '', password: '', nickname: '' }
+  } catch (e) { authMsg.value = '请求失败：' + e.message }
 }
 
 function logout() {
-  localStorage.removeItem('zhihui_token')
-  localStorage.removeItem('zhihui_user')
-  token.value = null
-  user.value = null
+  localStorage.removeItem('zhihui_token'); localStorage.removeItem('zhihui_user')
+  token.value = null; user.value = null
 }
 
 function openBooking(v) {
-  if (!token.value) {
-    openAuth(false)
-    return
-  }
+  if (!token.value) { openAuth(false); return }
   bookingVenue.value = v
   bookingDate.value = new Date().toISOString().slice(0, 10)
-  selectedSlot.value = null
-  bookingMsg.value = ''
+  selectedSlot.value = null; bookingMsg.value = ''
+  purpose.value = ''; attendees.value = 0; projectName.value = ''
   loadCalendar()
 }
 
@@ -106,93 +97,144 @@ async function loadCalendar() {
   if (!bookingVenue.value) return
   try {
     const res = await fetch('/api/venues/' + bookingVenue.value.id + '/calendar?date=' + bookingDate.value)
-    calendar.value = await res.json()
-    selectedSlot.value = null
-  } catch (e) {
-    bookingMsg.value = '加载时段失败'
-  }
+    calendar.value = await res.json(); selectedSlot.value = null
+  } catch (e) { bookingMsg.value = '加载时段失败' }
 }
-
 watch(bookingDate, loadCalendar)
 
 async function submitBooking() {
-  if (!selectedSlot.value) {
-    bookingMsg.value = '请先选一个时段'
-    return
-  }
+  if (!selectedSlot.value) { bookingMsg.value = '请先选一个时段'; return }
   try {
     const res = await fetch('/api/reservations', {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({
-        venueId: String(bookingVenue.value.id),
-        date: bookingDate.value,
-        slotId: String(selectedSlot.value)
-      })
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({ venueId: String(bookingVenue.value.id), date: bookingDate.value, slotId: String(selectedSlot.value), purpose: purpose.value, attendees: String(attendees.value), projectName: projectName.value })
     })
-    const data = await res.json()
-    bookingMsg.value = data.message
-    if (data.code === 200) {
-      selectedSlot.value = null
-      loadCalendar()
-    }
-  } catch (e) {
-    bookingMsg.value = '预约失败：' + e.message
-  }
+    const data = await res.json(); bookingMsg.value = data.message
+    if (data.code === 200) { selectedSlot.value = null; loadCalendar() }
+  } catch (e) { bookingMsg.value = '预约失败：' + e.message }
 }
 
 async function openMy() {
-  showMy.value = true
-  myMsg.value = ''
+  showMy.value = true; myMsg.value = ''
   try {
     const res = await fetch('/api/reservations/my', { headers: authHeaders() })
-    const data = await res.json()
-    myList.value = Array.isArray(data) ? data : []
-  } catch (e) {
-    myMsg.value = '加载失败'
-  }
+    const data = await res.json(); myList.value = Array.isArray(data) ? data : []
+  } catch (e) { myMsg.value = '加载失败' }
 }
-
 async function cancelRes(id) {
   try {
     const res = await fetch('/api/reservations/' + id + '/cancel', { method: 'PUT', headers: authHeaders() })
-    const data = await res.json()
-    myMsg.value = data.message
+    const data = await res.json(); myMsg.value = data.message
     if (data.code === 200) openMy()
-  } catch (e) {
-    myMsg.value = '取消失败'
-  }
+  } catch (e) { myMsg.value = '取消失败' }
+}
+async function openQr(r) {
+  qrRes.value = r; myMsg.value = ''
+  try { qrImg.value = await QRCode.toDataURL('ZHIHUI-CHECKIN:' + (r.qrToken || r.id), { width: 220, margin: 1 }) }
+  catch (e) { qrImg.value = '' }
+}
+async function doCheckin() {
+  if (!qrRes.value) return
+  try {
+    const res = await fetch('/api/reservations/' + qrRes.value.id + '/checkin', { method: 'POST', headers: authHeaders() })
+    const data = await res.json(); qrRes.value = null; myMsg.value = data.message; openMy()
+  } catch (e) { myMsg.value = '签到失败' }
 }
 
-async function openAdmin() {
-  showAdmin.value = true
-  adminMsg.value = ''
-  try {
-    const res = await fetch('/api/admin/reservations', { headers: authHeaders() })
-    const data = await res.json()
-    adminList.value = Array.isArray(data) ? data : []
-    if (!Array.isArray(data)) adminMsg.value = data.message || '无权限'
-  } catch (e) {
-    adminMsg.value = '加载失败'
-  }
+// ===== 设备库 / 申领 =====
+async function openDevices() {
+  showDevices.value = true; applyMsg.value = ''
+  try { const res = await fetch('/api/devices'); devices.value = await res.json() }
+  catch (e) { applyMsg.value = '加载设备失败' }
 }
-
-async function audit(id, status) {
+function openApply(d) {
+  if (!token.value) { openAuth(false); return }
+  applyDevice.value = d; applyQty.value = 1; applyReason.value = ''; applyMsg.value = ''
+}
+async function submitApply() {
   try {
-    const res = await fetch('/api/admin/reservations/' + id + '/audit', {
-      method: 'PUT',
-      headers: authHeaders(),
-      body: JSON.stringify({ status })
+    const res = await fetch('/api/device-applies', {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({ deviceId: String(applyDevice.value.id), quantity: String(applyQty.value), reason: applyReason.value })
     })
-    const data = await res.json()
-    adminMsg.value = data.message
-    if (data.code === 200) openAdmin()
-  } catch (e) {
-    adminMsg.value = '审批失败'
-  }
+    const data = await res.json(); applyMsg.value = data.message
+    if (data.code === 200) { applyDevice.value = null; openDevices() }
+  } catch (e) { applyMsg.value = '申领失败' }
+}
+async function openMyApply() {
+  showMyApply.value = true; myApplyMsg.value = ''
+  try {
+    const res = await fetch('/api/device-applies/my', { headers: authHeaders() })
+    const data = await res.json(); myApplies.value = Array.isArray(data) ? data : []
+  } catch (e) { myApplyMsg.value = '加载失败' }
+}
+async function returnApply(id) {
+  const note = window.prompt('归还说明（损耗/报修，可留空）：', '') || ''
+  try {
+    const res = await fetch('/api/device-applies/' + id + '/return', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ damageNote: note }) })
+    const data = await res.json(); myApplyMsg.value = data.message
+    if (data.code === 200) openMyApply()
+  } catch (e) { myApplyMsg.value = '归还失败' }
 }
 
-const statusText = s => ({ PENDING: '待审核', APPROVED: '已通过', REJECTED: '已拒绝', CANCELED: '已取消', CHECKED: '已签到' }[s] || s)
+// ===== 管理后台 =====
+async function openAdmin() { showAdmin.value = true; adminTab.value = 'reserve'; adminMsg.value = ''; loadAdminReserve() }
+async function switchAdminTab(tab) {
+  adminTab.value = tab; adminMsg.value = ''
+  if (tab === 'reserve') loadAdminReserve()
+  else if (tab === 'venue') loadAdminVenues()
+  else if (tab === 'device') loadAdminDevices()
+  else if (tab === 'apply') loadAdminApplies()
+  else if (tab === 'user') loadAdminUsers()
+}
+async function loadAdminReserve() {
+  try { const res = await fetch('/api/admin/reservations', { headers: authHeaders() }); const data = await res.json(); adminList.value = Array.isArray(data) ? data : []; if (!Array.isArray(data)) adminMsg.value = data.message || '无权限' }
+  catch (e) { adminMsg.value = '加载失败' }
+}
+async function audit(id, status) {
+  try { const res = await fetch('/api/admin/reservations/' + id + '/audit', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ status }) }); const data = await res.json(); adminMsg.value = data.message; if (data.code === 200) loadAdminReserve() }
+  catch (e) { adminMsg.value = '审批失败' }
+}
+async function loadAdminVenues() {
+  try { const res = await fetch('/api/admin/venues', { headers: authHeaders() }); adminVenues.value = await res.json() } catch (e) { adminMsg.value = '加载失败' }
+}
+async function addVenue() {
+  if (!venueForm.value.name || !venueForm.value.location) { adminMsg.value = '名称/位置不能为空'; return }
+  try { const res = await fetch('/api/admin/venues', { method: 'POST', headers: authHeaders(), body: JSON.stringify(venueForm.value) }); const data = await res.json(); adminMsg.value = data.message; if (data.code === 200) { venueForm.value = { name: '', type: '教室', level: 1, location: '', capacity: 0, description: '' }; loadAdminVenues() } }
+  catch (e) { adminMsg.value = '新增失败' }
+}
+async function deleteVenue(id) {
+  try { const res = await fetch('/api/admin/venues/' + id, { method: 'DELETE', headers: authHeaders() }); const data = await res.json(); adminMsg.value = data.message; if (data.code === 200) loadAdminVenues() } catch (e) { adminMsg.value = '删除失败' }
+}
+async function loadAdminDevices() {
+  try { const res = await fetch('/api/admin/devices', { headers: authHeaders() }); adminDevices.value = await res.json() } catch (e) { adminMsg.value = '加载失败' }
+}
+async function addDevice() {
+  if (!deviceForm.value.name) { adminMsg.value = '设备名称不能为空'; return }
+  try { const res = await fetch('/api/admin/devices', { method: 'POST', headers: authHeaders(), body: JSON.stringify(deviceForm.value) }); const data = await res.json(); adminMsg.value = data.message; if (data.code === 200) { deviceForm.value = { name: '', code: '', type: '电脑', quantity: 0, description: '' }; loadAdminDevices() } }
+  catch (e) { adminMsg.value = '新增失败' }
+}
+async function deleteDevice(id) {
+  try { const res = await fetch('/api/admin/devices/' + id, { method: 'DELETE', headers: authHeaders() }); const data = await res.json(); adminMsg.value = data.message; if (data.code === 200) loadAdminDevices() } catch (e) { adminMsg.value = '删除失败' }
+}
+async function loadAdminApplies() {
+  try { const res = await fetch('/api/admin/device-applies', { headers: authHeaders() }); adminApplies.value = await res.json() } catch (e) { adminMsg.value = '加载失败' }
+}
+async function auditApply(id, status) {
+  try { const res = await fetch('/api/admin/device-applies/' + id + '/audit', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ status }) }); const data = await res.json(); adminMsg.value = data.message; if (data.code === 200) loadAdminApplies() }
+  catch (e) { adminMsg.value = '审批失败' }
+}
+async function loadAdminUsers() {
+  try { const res = await fetch('/api/admin/users', { headers: authHeaders() }); adminUsers.value = await res.json() } catch (e) { adminMsg.value = '加载失败' }
+}
+async function toggleUser(id, status) {
+  const next = status === 1 ? 0 : 1
+  try { const res = await fetch('/api/admin/users/' + id + '/status', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ status: String(next) }) }); const data = await res.json(); adminMsg.value = data.message; if (data.code === 200) loadAdminUsers() }
+  catch (e) { adminMsg.value = '操作失败' }
+}
+
+const statusText = s => ({ PENDING: '待审核', APPROVED: '已通过', REJECTED: '已拒绝', CANCELED: '已取消', CHECKED: '已签到', RETURNED: '已归还' }[s] || s)
+const levelText = l => ({ 1: '普通', 2: '重要', 3: '核心' }[l] || '普通')
 
 onMounted(loadVenues)
 </script>
@@ -207,25 +249,28 @@ onMounted(loadVenues)
             <span class="hello">你好，{{ user.nickname || user.username }}</span>
             <button v-if="user.role === 'ADMIN'" class="btn admin" @click="openAdmin">管理后台</button>
             <button class="btn ghost" @click="openMy">我的预约</button>
+            <button class="btn ghost" @click="openDevices">设备库</button>
+            <button class="btn ghost" @click="openMyApply">我的申领</button>
             <button class="btn ghost" @click="logout">退出</button>
           </template>
           <template v-else>
+            <button class="btn ghost" @click="openDevices">设备库</button>
             <button class="btn" @click="openAuth(false)">登录</button>
             <button class="btn ghost" @click="openAuth(true)">注册</button>
           </template>
         </div>
       </div>
       <h1>智汇空间</h1>
-      <p>校园场馆预约与空间管理平台</p>
+      <p>校园科创实训资产调度平台</p>
     </header>
 
     <main class="grid">
       <div v-if="loading" class="tip">加载中...</div>
       <div v-else-if="error" class="tip error">{{ error }}</div>
       <div v-else-if="venues.length === 0" class="tip">暂无场馆</div>
-
       <article v-for="v in venues" :key="v.id" class="card" @click="openBooking(v)">
         <div class="card-top">
+          <span class="level" :class="'lv' + (v.level || 1)">{{ levelText(v.level) }}级</span>
           <span class="type">{{ v.type }}</span>
           <span class="cap">可容纳 {{ v.capacity }} 人</span>
         </div>
@@ -237,6 +282,7 @@ onMounted(loadVenues)
       </article>
     </main>
 
+    <!-- 登录 -->
     <div v-if="showAuth" class="mask" @click.self="showAuth = false">
       <div class="dialog">
         <h2>{{ isRegister ? '注册' : '登录' }}</h2>
@@ -245,32 +291,29 @@ onMounted(loadVenues)
         <input v-if="isRegister" v-model="form.nickname" class="ipt" placeholder="昵称（可选）" />
         <p v-if="authMsg" class="msg">{{ authMsg }}</p>
         <button class="btn full" @click="submitAuth">{{ isRegister ? '注册' : '登录' }}</button>
-        <p class="switch" @click="isRegister = !isRegister">
-          {{ isRegister ? '已有账号？去登录' : '没有账号？去注册' }}
-        </p>
+        <p class="switch" @click="isRegister = !isRegister">{{ isRegister ? '已有账号？去登录' : '没有账号？去注册' }}</p>
       </div>
     </div>
 
+    <!-- 预约 -->
     <div v-if="bookingVenue" class="mask" @click.self="bookingVenue = null">
       <div class="dialog wide">
         <h2>{{ bookingVenue.name }} · 预约</h2>
+        <p class="label">资源等级：<b :class="'lvtxt' + (bookingVenue.level || 1)">{{ levelText(bookingVenue.level) }}级</b>
+          <span class="hint">{{ (bookingVenue.level || 1) === 1 ? '（预约即通过，可签到）' : '（需管理员审批）' }}</span></p>
         <p class="label">选择日期</p>
         <input v-model="bookingDate" class="ipt" type="date" />
         <p class="label">选择时段（灰色为已被约）</p>
         <div class="slots">
-          <button
-            v-for="s in calendar"
-            :key="s.slotId"
-            class="slot"
-            :class="{ booked: s.booked, active: selectedSlot === s.slotId }"
-            :disabled="s.booked"
-            @click="selectedSlot = s.slotId"
-          >
-            {{ s.name }}
-            <small v-if="s.booked">已约</small>
-          </button>
+          <button v-for="s in calendar" :key="s.slotId" class="slot" :class="{ booked: s.booked, active: selectedSlot === s.slotId }" :disabled="s.booked" @click="selectedSlot = s.slotId">{{ s.name }}<small v-if="s.booked">已约</small></button>
         </div>
-        <p v-if="bookingMsg" class="msg">{{ bookingMsg }}</p>
+        <p class="label">用途（可选）</p>
+        <input v-model="purpose" class="ipt" placeholder="如：科创项目讨论 / 社团活动" />
+        <p class="label">人数</p>
+        <input v-model.number="attendees" class="ipt" type="number" min="0" placeholder="参与人数" />
+        <p class="label">科创项目名称（可选）</p>
+        <input v-model="projectName" class="ipt" placeholder="如：大创项目《XXX》" />
+        <p v-if="bookingMsg" class="msg ok-msg">{{ bookingMsg }}</p>
         <div class="dialog-actions">
           <button class="btn ghost2" @click="bookingVenue = null">关闭</button>
           <button class="btn full2" @click="submitBooking">确认预约</button>
@@ -278,49 +321,186 @@ onMounted(loadVenues)
       </div>
     </div>
 
+    <!-- 我的预约 -->
     <div v-if="showMy" class="mask" @click.self="showMy = false">
       <div class="dialog wide">
         <h2>我的预约</h2>
-        <p v-if="myMsg" class="msg">{{ myMsg }}</p>
+        <p v-if="myMsg" class="msg ok-msg">{{ myMsg }}</p>
         <p v-if="myList.length === 0" class="tip">还没有预约</p>
         <ul class="mylist">
           <li v-for="r in myList" :key="r.id">
+            <span class="level small" :class="'lv' + (r.venueLevel || 1)">{{ levelText(r.venueLevel) }}</span>
             <span class="mi">{{ r.venueName }}</span>
             <span class="mi">{{ r.reserveDate }} {{ r.slotName }}</span>
             <span class="badge">{{ statusText(r.status) }}</span>
-            <button
-              v-if="r.status === 'PENDING' || r.status === 'APPROVED'"
-              class="link"
-              @click="cancelRes(r.id)"
-            >取消</button>
+            <button v-if="r.status === 'APPROVED'" class="link ok" @click="openQr(r)">签到码</button>
+            <button v-if="r.status === 'PENDING' || r.status === 'APPROVED'" class="link" @click="cancelRes(r.id)">取消</button>
           </li>
         </ul>
-        <div class="dialog-actions">
-          <button class="btn ghost2" @click="showMy = false">关闭</button>
-        </div>
+        <div class="dialog-actions"><button class="btn ghost2" @click="showMy = false">关闭</button></div>
       </div>
     </div>
 
-    <div v-if="showAdmin" class="mask" @click.self="showAdmin = false">
+    <!-- 签到二维码 -->
+    <div v-if="qrRes" class="mask" @click.self="qrRes = null">
+      <div class="dialog">
+        <h2>签到码</h2>
+        <p class="qr-title">{{ qrRes.venueName }} · {{ qrRes.reserveDate }} {{ qrRes.slotName }}</p>
+        <div class="qr-box"><img v-if="qrImg" :src="qrImg" alt="签到二维码" /></div>
+        <p class="hint center">到场扫码签到（演示可点下方模拟）</p>
+        <button class="btn full" @click="doCheckin">模拟扫码签到</button>
+        <p class="switch" @click="qrRes = null">关闭</p>
+      </div>
+    </div>
+
+    <!-- 设备库 -->
+    <div v-if="showDevices" class="mask" @click.self="showDevices = false">
       <div class="dialog wide">
-        <h2>管理后台 · 预约审批</h2>
-        <p v-if="adminMsg" class="msg ok-msg">{{ adminMsg }}</p>
-        <p v-if="adminList.length === 0" class="tip">暂无预约</p>
+        <h2>实训设备库</h2>
+        <p v-if="applyMsg" class="msg ok-msg">{{ applyMsg }}</p>
+        <div class="devgrid">
+          <div v-for="d in devices" :key="d.id" class="devcard">
+            <div class="devhead"><span class="type">{{ d.type }}</span><span class="cap">{{ d.code }}</span></div>
+            <h3>{{ d.name }}</h3>
+            <p class="desc">{{ d.description }}</p>
+            <div class="devfoot">
+              <span class="stock" :class="{ low: d.available <= 2 }">可借 {{ d.available }} / {{ d.quantity }}</span>
+              <button class="link ok" :disabled="d.available <= 0 || d.status === 2" @click="openApply(d)">申领</button>
+            </div>
+          </div>
+        </div>
+        <div class="dialog-actions"><button class="btn ghost2" @click="showDevices = false">关闭</button></div>
+      </div>
+    </div>
+
+    <!-- 申领弹窗 -->
+    <div v-if="applyDevice" class="mask" @click.self="applyDevice = null">
+      <div class="dialog">
+        <h2>申领 · {{ applyDevice.name }}</h2>
+        <p class="label">申领数量（可借 {{ applyDevice.available }}）</p>
+        <input v-model.number="applyQty" class="ipt" type="number" min="1" :max="applyDevice.available" />
+        <p class="label">用途说明</p>
+        <input v-model="applyReason" class="ipt" placeholder="如：用于大创项目原型开发" />
+        <p v-if="applyMsg" class="msg">{{ applyMsg }}</p>
+        <button class="btn full" @click="submitApply">提交申领</button>
+        <p class="switch" @click="applyDevice = null">关闭</p>
+      </div>
+    </div>
+
+    <!-- 我的申领 -->
+    <div v-if="showMyApply" class="mask" @click.self="showMyApply = false">
+      <div class="dialog wide">
+        <h2>我的申领</h2>
+        <p v-if="myApplyMsg" class="msg ok-msg">{{ myApplyMsg }}</p>
+        <p v-if="myApplies.length === 0" class="tip">还没有申领</p>
         <ul class="mylist">
-          <li v-for="r in adminList" :key="r.id">
-            <span class="mi strong">{{ r.userName }}</span>
-            <span class="mi">{{ r.venueName }}</span>
-            <span class="mi">{{ r.reserveDate }} {{ r.slotName }}</span>
-            <span class="badge">{{ statusText(r.status) }}</span>
-            <template v-if="r.status === 'PENDING'">
-              <button class="link ok" @click="audit(r.id, 'APPROVED')">通过</button>
-              <button class="link" @click="audit(r.id, 'REJECTED')">拒绝</button>
-            </template>
+          <li v-for="a in myApplies" :key="a.id">
+            <span class="mi strong">{{ a.deviceName }}</span>
+            <span class="mi">× {{ a.quantity }}</span>
+            <span class="mi">{{ a.reason }}</span>
+            <span class="badge">{{ statusText(a.status) }}</span>
+            <button v-if="a.status === 'APPROVED'" class="link ok" @click="returnApply(a.id)">归还</button>
           </li>
         </ul>
-        <div class="dialog-actions">
-          <button class="btn ghost2" @click="showAdmin = false">关闭</button>
+        <div class="dialog-actions"><button class="btn ghost2" @click="showMyApply = false">关闭</button></div>
+      </div>
+    </div>
+
+    <!-- 管理后台 -->
+    <div v-if="showAdmin" class="mask" @click.self="showAdmin = false">
+      <div class="dialog wide">
+        <h2>管理后台</h2>
+        <div class="tabs">
+          <span class="tab" :class="{ active: adminTab === 'reserve' }" @click="switchAdminTab('reserve')">预约审批</span>
+          <span class="tab" :class="{ active: adminTab === 'venue' }" @click="switchAdminTab('venue')">场馆管理</span>
+          <span class="tab" :class="{ active: adminTab === 'device' }" @click="switchAdminTab('device')">设备管理</span>
+          <span class="tab" :class="{ active: adminTab === 'apply' }" @click="switchAdminTab('apply')">申领审批</span>
+          <span class="tab" :class="{ active: adminTab === 'user' }" @click="switchAdminTab('user')">用户管理</span>
         </div>
+        <p v-if="adminMsg" class="msg ok-msg">{{ adminMsg }}</p>
+
+        <div v-if="adminTab === 'reserve'">
+          <p v-if="adminList.length === 0" class="tip">暂无预约</p>
+          <ul class="mylist">
+            <li v-for="r in adminList" :key="r.id">
+              <span class="level small" :class="'lv' + (r.venueLevel || 1)">{{ levelText(r.venueLevel) }}</span>
+              <span class="mi strong">{{ r.userName }}</span>
+              <span class="mi">{{ r.venueName }}</span>
+              <span class="mi">{{ r.reserveDate }} {{ r.slotName }}</span>
+              <span class="badge">{{ statusText(r.status) }}</span>
+              <template v-if="r.status === 'PENDING'">
+                <button class="link ok" @click="audit(r.id, 'APPROVED')">通过</button>
+                <button class="link" @click="audit(r.id, 'REJECTED')">拒绝</button>
+              </template>
+            </li>
+          </ul>
+        </div>
+
+        <div v-if="adminTab === 'venue'">
+          <div class="formgrid">
+            <input v-model="venueForm.name" class="ipt" placeholder="场馆名称" />
+            <select v-model="venueForm.type" class="ipt"><option>教室</option><option>报告厅</option><option>体育馆</option><option>实验室</option><option>体育场</option></select>
+            <select v-model.number="venueForm.level" class="ipt"><option :value="1">普通级</option><option :value="2">重要级</option><option :value="3">核心级</option></select>
+            <input v-model="venueForm.location" class="ipt" placeholder="位置" />
+            <input v-model.number="venueForm.capacity" class="ipt" type="number" placeholder="容纳人数" />
+            <input v-model="venueForm.description" class="ipt" placeholder="描述" />
+            <button class="btn full2" @click="addVenue">新增场馆</button>
+          </div>
+          <ul class="mylist">
+            <li v-for="v in adminVenues" :key="v.id">
+              <span class="level small" :class="'lv' + (v.level || 1)">{{ levelText(v.level) }}</span>
+              <span class="mi strong">{{ v.name }}</span><span class="mi">{{ v.type }}</span><span class="mi">{{ v.location }}</span>
+              <button class="link" @click="deleteVenue(v.id)">删除</button>
+            </li>
+          </ul>
+        </div>
+
+        <div v-if="adminTab === 'device'">
+          <div class="formgrid">
+            <input v-model="deviceForm.name" class="ipt" placeholder="设备名称" />
+            <input v-model="deviceForm.code" class="ipt" placeholder="设备编号" />
+            <select v-model="deviceForm.type" class="ipt"><option>电脑</option><option>开发板</option><option>传感器</option><option>实训套件</option></select>
+            <input v-model.number="deviceForm.quantity" class="ipt" type="number" placeholder="总数量" />
+            <input v-model="deviceForm.description" class="ipt" placeholder="描述" />
+            <button class="btn full2" @click="addDevice">新增设备</button>
+          </div>
+          <ul class="mylist">
+            <li v-for="d in adminDevices" :key="d.id">
+              <span class="mi strong">{{ d.name }}</span><span class="mi">{{ d.code }}</span><span class="mi">{{ d.type }}</span>
+              <span class="badge">可借 {{ d.available }}/{{ d.quantity }}</span>
+              <button class="link" @click="deleteDevice(d.id)">删除</button>
+            </li>
+          </ul>
+        </div>
+
+        <div v-if="adminTab === 'apply'">
+          <p v-if="adminApplies.length === 0" class="tip">暂无申领</p>
+          <ul class="mylist">
+            <li v-for="a in adminApplies" :key="a.id">
+              <span class="mi strong">{{ a.userName }}</span>
+              <span class="mi">{{ a.deviceName }} × {{ a.quantity }}</span>
+              <span class="mi">{{ a.reason }}</span>
+              <span class="badge">{{ statusText(a.status) }}</span>
+              <template v-if="a.status === 'PENDING'">
+                <button class="link ok" @click="auditApply(a.id, 'APPROVED')">通过</button>
+                <button class="link" @click="auditApply(a.id, 'REJECTED')">拒绝</button>
+              </template>
+            </li>
+          </ul>
+        </div>
+
+        <div v-if="adminTab === 'user'">
+          <ul class="mylist">
+            <li v-for="u in adminUsers" :key="u.id">
+              <span class="mi strong">{{ u.username }}</span><span class="mi">{{ u.nickname }}</span>
+              <span class="badge">{{ u.role === 'ADMIN' ? '管理员' : '普通用户' }}</span>
+              <span class="badge" :class="{ off: u.status === 0 }">{{ u.status === 0 ? '已禁用' : '正常' }}</span>
+              <button class="link" @click="toggleUser(u.id, u.status)">{{ u.status === 1 ? '禁用' : '启用' }}</button>
+            </li>
+          </ul>
+        </div>
+
+        <div class="dialog-actions"><button class="btn ghost2" @click="showAdmin = false">关闭</button></div>
       </div>
     </div>
   </div>
@@ -330,61 +510,78 @@ onMounted(loadVenues)
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; background: #f4f6f9; color: #2c3e50; }
 .page { max-width: 1100px; margin: 0 auto; padding: 0 20px 60px; }
-
 .hero { background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); margin: 0 -20px 32px; padding: 18px 20px 40px; color: #fff; border-radius: 0 0 20px 20px; }
-.topbar { display: flex; justify-content: space-between; align-items: center; }
+.topbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
 .logo { font-size: 20px; font-weight: 700; letter-spacing: 1px; }
-.auth-area { display: flex; align-items: center; gap: 10px; }
+.auth-area { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hello { font-size: 14px; opacity: .95; }
 .hero h1 { text-align: center; font-size: 34px; letter-spacing: 2px; margin-top: 24px; }
 .hero p { text-align: center; margin-top: 8px; opacity: .9; font-size: 15px; }
-
-.btn { border: none; cursor: pointer; border-radius: 8px; padding: 8px 16px; font-size: 14px; background: #fff; color: #2b8ff5; font-weight: 600; transition: opacity .15s; }
+.btn { border: none; cursor: pointer; border-radius: 8px; padding: 8px 14px; font-size: 14px; background: #fff; color: #2b8ff5; font-weight: 600; transition: opacity .15s; }
 .btn:hover { opacity: .85; }
 .btn.ghost { background: rgba(255,255,255,.22); color: #fff; }
 .btn.admin { background: #fff5e0; color: #d68b00; }
 .btn.full { width: 100%; margin-top: 8px; background: #2b8ff5; color: #fff; padding: 11px; }
-.btn.full2 { background: #2b8ff5; color: #fff; padding: 10px 26px; }
+.btn.full2 { background: #2b8ff5; color: #fff; padding: 10px 20px; }
 .btn.ghost2 { background: #eef2f7; color: #555; padding: 10px 22px; }
-
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 22px; }
-.tip { grid-column: 1 / -1; text-align: center; padding: 40px 0; color: #888; }
+.tip { text-align: center; padding: 30px 0; color: #888; }
 .tip.error { color: #e74c3c; }
-.card { background: #fff; border-radius: 14px; padding: 22px; box-shadow: 0 4px 18px rgba(0,0,0,.06); transition: transform .18s, box-shadow .18s; cursor: pointer; position: relative; }
+.card { background: #fff; border-radius: 14px; padding: 22px; box-shadow: 0 4px 18px rgba(0,0,0,.06); transition: transform .18s, box-shadow .18s; cursor: pointer; }
 .card:hover { transform: translateY(-4px); box-shadow: 0 10px 28px rgba(79,172,254,.18); }
-.card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.card-top { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .type { background: #e8f4ff; color: #2b8ff5; font-size: 12px; padding: 3px 10px; border-radius: 8px; }
-.cap { font-size: 12px; color: #999; }
+.cap { font-size: 12px; color: #999; margin-left: auto; }
 .card h2 { font-size: 20px; margin-bottom: 8px; }
 .loc { font-size: 14px; color: #666; margin-bottom: 8px; }
 .desc { font-size: 13px; color: #888; line-height: 1.6; margin-bottom: 12px; }
 .time { font-size: 13px; color: #2b8ff5; }
 .book-tip { font-size: 12px; color: #2b8ff5; margin-top: 12px; text-align: right; opacity: 0; transition: opacity .18s; }
 .card:hover .book-tip { opacity: 1; }
-
+.level { font-size: 12px; padding: 3px 10px; border-radius: 8px; font-weight: 600; }
+.level.small { font-size: 11px; padding: 2px 8px; }
+.lv1 { background: #eef7ee; color: #43a047; } .lv2 { background: #fff4e5; color: #ef8b00; } .lv3 { background: #ffe8e8; color: #e74c3c; }
+.lvtxt1 { color: #43a047; } .lvtxt2 { color: #ef8b00; } .lvtxt3 { color: #e74c3c; }
 .mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 100; }
-.dialog { background: #fff; border-radius: 16px; padding: 26px; width: 340px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
-.dialog.wide { width: 500px; max-height: 84vh; overflow: auto; }
+.dialog { background: #fff; border-radius: 16px; padding: 26px; width: 350px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+.dialog.wide { width: 560px; max-height: 86vh; overflow: auto; }
 .dialog h2 { text-align: center; margin-bottom: 16px; }
 .label { font-size: 13px; color: #888; margin: 14px 0 8px; }
-.ipt { width: 100%; padding: 11px 14px; margin-bottom: 10px; border: 1px solid #dfe4ea; border-radius: 8px; font-size: 14px; outline: none; }
+.label .hint { color: #aaa; }
+.ipt { width: 100%; padding: 10px 12px; margin-bottom: 10px; border: 1px solid #dfe4ea; border-radius: 8px; font-size: 14px; outline: none; }
 .ipt:focus { border-color: #2b8ff5; }
 .msg { color: #e74c3c; font-size: 13px; margin: 8px 0; text-align: center; }
 .ok-msg { color: #27ae60; }
 .switch { text-align: center; color: #2b8ff5; font-size: 13px; margin-top: 14px; cursor: pointer; }
-
 .slots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 6px; }
 .slot { padding: 12px 8px; border: 1px solid #dfe4ea; background: #f8fafc; border-radius: 10px; font-size: 14px; color: #444; cursor: pointer; transition: all .15s; }
 .slot small { display: block; color: #e74c3c; font-size: 11px; margin-top: 2px; }
 .slot.active { border-color: #2b8ff5; background: #e8f4ff; color: #2b8ff5; font-weight: 600; }
 .slot.booked { background: #f0f0f0; color: #aaa; cursor: not-allowed; border-style: dashed; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 16px; }
-
 .mylist { list-style: none; margin-top: 8px; }
 .mylist li { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid #f0f3f7; font-size: 14px; flex-wrap: wrap; }
 .mi { color: #555; }
 .mi.strong { font-weight: 600; color: #2c3e50; }
 .badge { background: #e8f4ff; color: #2b8ff5; padding: 2px 10px; border-radius: 6px; font-size: 12px; }
+.badge.off { background: #ffe8e8; color: #e74c3c; }
 .link { background: none; border: none; color: #e74c3c; cursor: pointer; font-size: 13px; }
 .link.ok { color: #27ae60; }
+.link:disabled { color: #bbb; cursor: not-allowed; }
+.qr-title { text-align: center; color: #666; font-size: 14px; margin-bottom: 12px; }
+.qr-box { display: flex; justify-content: center; padding: 12px; background: #f8fafc; border-radius: 10px; }
+.qr-box img { width: 220px; height: 220px; }
+.hint.center { text-align: center; color: #aaa; font-size: 12px; margin: 10px 0; }
+.tabs { display: flex; gap: 6px; margin-bottom: 14px; border-bottom: 1px solid #eef2f7; flex-wrap: wrap; }
+.tab { padding: 8px 12px; cursor: pointer; color: #888; font-size: 14px; border-bottom: 2px solid transparent; }
+.tab.active { color: #2b8ff5; border-bottom-color: #2b8ff5; font-weight: 600; }
+.formgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; padding: 12px; background: #f8fafc; border-radius: 10px; }
+.formgrid .btn { grid-column: 1 / -1; }
+.devgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.devcard { border: 1px solid #eef2f7; border-radius: 12px; padding: 14px; }
+.devhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.devcard h3 { font-size: 16px; margin-bottom: 6px; }
+.devfoot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+.stock { font-size: 13px; color: #27ae60; }
+.stock.low { color: #e74c3c; font-weight: 600; }
 </style>

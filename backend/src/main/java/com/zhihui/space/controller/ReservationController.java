@@ -3,15 +3,7 @@ package com.zhihui.space.controller;
 import com.zhihui.space.service.ReservationService;
 import com.zhihui.space.util.JwtUtil;
 import io.jsonwebtoken.Claims;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
 import java.util.List;
@@ -42,6 +34,13 @@ public class ReservationController {
         }
     }
 
+    private Map<String, Object> needLogin() {
+        Map<String, Object> r = new HashMap<>();
+        r.put("code", 401);
+        r.put("message", "请先登录");
+        return r;
+    }
+
     @GetMapping("/venues/{id}/calendar")
     public List<Map<String, Object>> calendar(@PathVariable Long id, @RequestParam String date) {
         return reservationService.calendar(id, date);
@@ -52,24 +51,21 @@ public class ReservationController {
                                       @RequestBody Map<String, String> body) {
         Long userId = uid(auth);
         if (userId == null) {
-            Map<String, Object> r = new HashMap<>();
-            r.put("code", 401);
-            r.put("message", "请先登录");
-            return r;
+            return needLogin();
         }
         Long venueId = body.get("venueId") == null ? null : Long.valueOf(body.get("venueId"));
         Long slotId = body.get("slotId") == null ? null : Long.valueOf(body.get("slotId"));
-        return reservationService.create(userId, venueId, body.get("date"), slotId);
+        String purpose = body.get("purpose");
+        Integer attendees = (body.get("attendees") == null || body.get("attendees").isBlank()) ? null : Integer.valueOf(body.get("attendees"));
+        String projectName = body.get("projectName");
+        return reservationService.create(userId, venueId, body.get("date"), slotId, purpose, attendees, projectName);
     }
 
     @GetMapping("/reservations/my")
     public Object my(@RequestHeader(value = "Authorization", required = false) String auth) {
         Long userId = uid(auth);
         if (userId == null) {
-            Map<String, Object> r = new HashMap<>();
-            r.put("code", 401);
-            r.put("message", "请先登录");
-            return r;
+            return needLogin();
         }
         return reservationService.myList(userId);
     }
@@ -79,11 +75,18 @@ public class ReservationController {
                                       @PathVariable Long id) {
         Long userId = uid(auth);
         if (userId == null) {
-            Map<String, Object> r = new HashMap<>();
-            r.put("code", 401);
-            r.put("message", "请先登录");
-            return r;
+            return needLogin();
         }
         return reservationService.cancel(userId, id);
+    }
+
+    @PostMapping("/reservations/{id}/checkin")
+    public Map<String, Object> checkin(@RequestHeader(value = "Authorization", required = false) String auth,
+                                       @PathVariable Long id) {
+        Long userId = uid(auth);
+        if (userId == null) {
+            return needLogin();
+        }
+        return reservationService.checkin(userId, id);
     }
 }

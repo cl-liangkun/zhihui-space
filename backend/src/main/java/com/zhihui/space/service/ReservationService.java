@@ -63,7 +63,8 @@ public class ReservationService {
     }
 
     @Transactional
-    public Map<String, Object> create(Long userId, Long venueId, String date, Long slotId) {
+    public Map<String, Object> create(Long userId, Long venueId, String date, Long slotId,
+                                      String purpose, Integer attendees, String projectName) {
         Map<String, Object> res = new HashMap<>();
         if (venueId == null || slotId == null || date == null || date.isBlank()) {
             res.put("code", 400);
@@ -83,18 +84,23 @@ public class ReservationService {
             res.put("message", "该时段已被预约，请换一个");
             return res;
         }
+        boolean auto = v.getLevel() != null && v.getLevel() == 1;
         Reservation r = new Reservation();
         r.setUserId(userId);
         r.setVenueId(venueId);
         r.setReserveDate(LocalDate.parse(date));
         r.setSlotId(slotId);
-        r.setStatus("PENDING");
+        r.setPurpose(purpose == null ? "" : purpose);
+        r.setAttendees(attendees == null ? 0 : attendees);
+        r.setProjectName(projectName == null ? "" : projectName);
+        r.setStatus(auto ? "APPROVED" : "PENDING");
         r.setQrToken(UUID.randomUUID().toString().replace("-", ""));
         r.setCreateTime(LocalDateTime.now());
         reservationMapper.insert(r);
         res.put("code", 200);
-        res.put("message", "预约成功，等待审核");
+        res.put("message", auto ? "预约成功（普通场馆已直接通过，可签到）" : "预约成功，等待审核");
         res.put("id", r.getId());
+        res.put("status", r.getStatus());
         return res;
     }
 
@@ -107,10 +113,15 @@ public class ReservationService {
             m.put("id", r.getId());
             Venue v = venueMapper.selectById(r.getVenueId());
             m.put("venueName", v == null ? "" : v.getName());
+            m.put("venueLevel", v == null || v.getLevel() == null ? 0 : v.getLevel());
             m.put("reserveDate", r.getReserveDate() == null ? "" : r.getReserveDate().toString());
             TimeSlot s = timeSlotMapper.selectById(r.getSlotId());
             m.put("slotName", s == null ? "" : s.getName());
+            m.put("purpose", r.getPurpose());
+            m.put("attendees", r.getAttendees());
+            m.put("projectName", r.getProjectName());
             m.put("status", r.getStatus());
+            m.put("qrToken", r.getQrToken() == null ? "" : r.getQrToken());
             m.put("createTime", r.getCreateTime() == null ? "" : r.getCreateTime().toString());
             out.add(m);
         }
@@ -137,6 +148,26 @@ public class ReservationService {
         return res;
     }
 
+    public Map<String, Object> checkin(Long userId, Long id) {
+        Map<String, Object> res = new HashMap<>();
+        Reservation r = reservationMapper.selectById(id);
+        if (r == null || !r.getUserId().equals(userId)) {
+            res.put("code", 404);
+            res.put("message", "预约不存在");
+            return res;
+        }
+        if (!"APPROVED".equals(r.getStatus())) {
+            res.put("code", 400);
+            res.put("message", "只有已通过的预约才能签到");
+            return res;
+        }
+        r.setStatus("CHECKED");
+        reservationMapper.updateById(r);
+        res.put("code", 200);
+        res.put("message", "签到成功");
+        return res;
+    }
+
     public List<Map<String, Object>> adminList() {
         List<Reservation> list = reservationMapper.selectList(new QueryWrapper<Reservation>().orderByDesc("create_time"));
         List<Map<String, Object>> out = new ArrayList<>();
@@ -147,9 +178,13 @@ public class ReservationService {
             m.put("userName", u == null ? "" : u.getUsername());
             Venue v = venueMapper.selectById(r.getVenueId());
             m.put("venueName", v == null ? "" : v.getName());
+            m.put("venueLevel", v == null || v.getLevel() == null ? 0 : v.getLevel());
             m.put("reserveDate", r.getReserveDate() == null ? "" : r.getReserveDate().toString());
             TimeSlot s = timeSlotMapper.selectById(r.getSlotId());
             m.put("slotName", s == null ? "" : s.getName());
+            m.put("purpose", r.getPurpose());
+            m.put("attendees", r.getAttendees());
+            m.put("projectName", r.getProjectName());
             m.put("status", r.getStatus());
             m.put("createTime", r.getCreateTime() == null ? "" : r.getCreateTime().toString());
             out.add(m);

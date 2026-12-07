@@ -7,6 +7,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 public class UserService {
@@ -51,5 +52,20 @@ public class UserService {
             return null;
         }
         return u;
+    }
+
+    public List<User> list() {
+        List<User> users = userMapper.selectList(new QueryWrapper<User>().orderByAsc("id"));
+        for (User u : users) {
+            u.setPassword(null);
+        }
+        return users;
+    }
+
+    public void updateStatus(Long id, Integer status) {
+        User u = new User();
+        u.setId(id);
+        u.setStatus(status);
+        userMapper.updateById(u);
     }
 }

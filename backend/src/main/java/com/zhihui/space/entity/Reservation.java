@@ -23,6 +23,12 @@ public class Reservation {
 
     private Long slotId;
 
+    private String purpose;
+
+    private Integer attendees;
+
+    private String projectName;
+
     private String status;
 
     private String qrToken;

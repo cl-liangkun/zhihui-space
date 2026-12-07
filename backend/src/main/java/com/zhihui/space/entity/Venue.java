@@ -19,6 +19,8 @@ public class Venue {
 
     private String type;
 
+    private Integer level;
+
     private String location;
 
     private Integer capacity;
