@@ -1,0 +1,134 @@
+package com.zhihui.space.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.zhihui.space.entity.Reservation;
+import com.zhihui.space.entity.TimeSlot;
+import com.zhihui.space.entity.Venue;
+import com.zhihui.space.mapper.ReservationMapper;
+import com.zhihui.space.mapper.TimeSlotMapper;
+import com.zhihui.space.mapper.VenueMapper;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+@Service
+public class ReservationService {
+
+    private final ReservationMapper reservationMapper;
+    private final TimeSlotMapper timeSlotMapper;
+    private final VenueMapper venueMapper;
+
+    private static final List<String> ACTIVE = List.of("PENDING", "APPROVED", "CHECKED");
+
+    public ReservationService(ReservationMapper reservationMapper, TimeSlotMapper timeSlotMapper, VenueMapper venueMapper) {
+        this.reservationMapper = reservationMapper;
+        this.timeSlotMapper = timeSlotMapper;
+        this.venueMapper = venueMapper;
+    }
+
+    public List<Map<String, Object>> calendar(Long venueId, String date) {
+        List<TimeSlot> slots = timeSlotMapper.selectList(new QueryWrapper<TimeSlot>().orderByAsc("sort"));
+        List<Reservation> booked = reservationMapper.selectList(new QueryWrapper<Reservation>()
+                .eq("venue_id", venueId).eq("reserve_date", date).in("status", ACTIVE));
+        Set<Long> bookedIds = new HashSet<>();
+        for (Reservation r : booked) {
+            bookedIds.add(r.getSlotId());
+        }
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (TimeSlot s : slots) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("slotId", s.getId());
+            m.put("name", s.getName());
+            m.put("startTime", s.getStartTime() == null ? "" : s.getStartTime().toString());
+            m.put("endTime", s.getEndTime() == null ? "" : s.getEndTime().toString());
+            m.put("booked", bookedIds.contains(s.getId()));
+            list.add(m);
+        }
+        return list;
+    }
+
+    @Transactional
+    public Map<String, Object> create(Long userId, Long venueId, String date, Long slotId) {
+        Map<String, Object> res = new HashMap<>();
+        if (venueId == null || slotId == null || date == null || date.isBlank()) {
+            res.put("code", 400);
+            res.put("message", "参数不完整");
+            return res;
+        }
+        Venue v = venueMapper.selectById(venueId);
+        if (v == null) {
+            res.put("code", 404);
+            res.put("message", "场馆不存在");
+            return res;
+        }
+        Long cnt = reservationMapper.selectCount(new QueryWrapper<Reservation>()
+                .eq("venue_id", venueId).eq("reserve_date", date).eq("slot_id", slotId).in("status", ACTIVE));
+        if (cnt != null && cnt > 0) {
+            res.put("code", 409);
+            res.put("message", "该时段已被预约，请换一个");
+            return res;
+        }
+        Reservation r = new Reservation();
+        r.setUserId(userId);
+        r.setVenueId(venueId);
+        r.setReserveDate(LocalDate.parse(date));
+        r.setSlotId(slotId);
+        r.setStatus("PENDING");
+        r.setQrToken(UUID.randomUUID().toString().replace("-", ""));
+        r.setCreateTime(LocalDateTime.now());
+        reservationMapper.insert(r);
+        res.put("code", 200);
+        res.put("message", "预约成功，等待审核");
+        res.put("id", r.getId());
+        return res;
+    }
+
+    public List<Map<String, Object>> myList(Long userId) {
+        List<Reservation> list = reservationMapper.selectList(new QueryWrapper<Reservation>()
+                .eq("user_id", userId).orderByDesc("create_time"));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Reservation r : list) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", r.getId());
+            Venue v = venueMapper.selectById(r.getVenueId());
+            m.put("venueName", v == null ? "" : v.getName());
+            m.put("reserveDate", r.getReserveDate() == null ? "" : r.getReserveDate().toString());
+            TimeSlot s = timeSlotMapper.selectById(r.getSlotId());
+            m.put("slotName", s == null ? "" : s.getName());
+            m.put("status", r.getStatus());
+            m.put("createTime", r.getCreateTime() == null ? "" : r.getCreateTime().toString());
+            out.add(m);
+        }
+        return out;
+    }
+
+    public Map<String, Object> cancel(Long userId, Long id) {
+        Map<String, Object> res = new HashMap<>();
+        Reservation r = reservationMapper.selectById(id);
+        if (r == null || !r.getUserId().equals(userId)) {
+            res.put("code", 404);
+            res.put("message", "预约不存在");
+            return res;
+        }
+        if (!"PENDING".equals(r.getStatus()) && !"APPROVED".equals(r.getStatus())) {
+            res.put("code", 400);
+            res.put("message", "当前状态不能取消");
+            return res;
+        }
+        r.setStatus("CANCELED");
+        reservationMapper.updateById(r);
+        res.put("code", 200);
+        res.put("message", "已取消预约");
+        return res;
+    }
+}
