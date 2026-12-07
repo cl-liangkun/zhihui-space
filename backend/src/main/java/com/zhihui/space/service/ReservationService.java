@@ -3,9 +3,11 @@ package com.zhihui.space.service;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.zhihui.space.entity.Reservation;
 import com.zhihui.space.entity.TimeSlot;
+import com.zhihui.space.entity.User;
 import com.zhihui.space.entity.Venue;
 import com.zhihui.space.mapper.ReservationMapper;
 import com.zhihui.space.mapper.TimeSlotMapper;
+import com.zhihui.space.mapper.UserMapper;
 import com.zhihui.space.mapper.VenueMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,13 +29,16 @@ public class ReservationService {
     private final ReservationMapper reservationMapper;
     private final TimeSlotMapper timeSlotMapper;
     private final VenueMapper venueMapper;
+    private final UserMapper userMapper;
 
     private static final List<String> ACTIVE = List.of("PENDING", "APPROVED", "CHECKED");
 
-    public ReservationService(ReservationMapper reservationMapper, TimeSlotMapper timeSlotMapper, VenueMapper venueMapper) {
+    public ReservationService(ReservationMapper reservationMapper, TimeSlotMapper timeSlotMapper,
+                              VenueMapper venueMapper, UserMapper userMapper) {
         this.reservationMapper = reservationMapper;
         this.timeSlotMapper = timeSlotMapper;
         this.venueMapper = venueMapper;
+        this.userMapper = userMapper;
     }
 
     public List<Map<String, Object>> calendar(Long venueId, String date) {
@@ -129,6 +134,48 @@ public class ReservationService {
         reservationMapper.updateById(r);
         res.put("code", 200);
         res.put("message", "已取消预约");
+        return res;
+    }
+
+    public List<Map<String, Object>> adminList() {
+        List<Reservation> list = reservationMapper.selectList(new QueryWrapper<Reservation>().orderByDesc("create_time"));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Reservation r : list) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", r.getId());
+            User u = userMapper.selectById(r.getUserId());
+            m.put("userName", u == null ? "" : u.getUsername());
+            Venue v = venueMapper.selectById(r.getVenueId());
+            m.put("venueName", v == null ? "" : v.getName());
+            m.put("reserveDate", r.getReserveDate() == null ? "" : r.getReserveDate().toString());
+            TimeSlot s = timeSlotMapper.selectById(r.getSlotId());
+            m.put("slotName", s == null ? "" : s.getName());
+            m.put("status", r.getStatus());
+            m.put("createTime", r.getCreateTime() == null ? "" : r.getCreateTime().toString());
+            out.add(m);
+        }
+        return out;
+    }
+
+    public Map<String, Object> audit(Long auditorId, Long id, String status) {
+        Map<String, Object> res = new HashMap<>();
+        Reservation r = reservationMapper.selectById(id);
+        if (r == null) {
+            res.put("code", 404);
+            res.put("message", "预约不存在");
+            return res;
+        }
+        if (!"APPROVED".equals(status) && !"REJECTED".equals(status)) {
+            res.put("code", 400);
+            res.put("message", "审批状态非法");
+            return res;
+        }
+        r.setStatus(status);
+        r.setAuditorId(auditorId);
+        r.setAuditTime(LocalDateTime.now());
+        reservationMapper.updateById(r);
+        res.put("code", 200);
+        res.put("message", "APPROVED".equals(status) ? "已通过" : "已拒绝");
         return res;
     }
 }

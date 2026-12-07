@@ -22,6 +22,10 @@ const showMy = ref(false)
 const myList = ref([])
 const myMsg = ref('')
 
+const showAdmin = ref(false)
+const adminList = ref([])
+const adminMsg = ref('')
+
 function authHeaders() {
   return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token.value }
 }
@@ -160,6 +164,34 @@ async function cancelRes(id) {
   }
 }
 
+async function openAdmin() {
+  showAdmin.value = true
+  adminMsg.value = ''
+  try {
+    const res = await fetch('/api/admin/reservations', { headers: authHeaders() })
+    const data = await res.json()
+    adminList.value = Array.isArray(data) ? data : []
+    if (!Array.isArray(data)) adminMsg.value = data.message || '无权限'
+  } catch (e) {
+    adminMsg.value = '加载失败'
+  }
+}
+
+async function audit(id, status) {
+  try {
+    const res = await fetch('/api/admin/reservations/' + id + '/audit', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({ status })
+    })
+    const data = await res.json()
+    adminMsg.value = data.message
+    if (data.code === 200) openAdmin()
+  } catch (e) {
+    adminMsg.value = '审批失败'
+  }
+}
+
 const statusText = s => ({ PENDING: '待审核', APPROVED: '已通过', REJECTED: '已拒绝', CANCELED: '已取消', CHECKED: '已签到' }[s] || s)
 
 onMounted(loadVenues)
@@ -173,6 +205,7 @@ onMounted(loadVenues)
         <div class="auth-area">
           <template v-if="user">
             <span class="hello">你好，{{ user.nickname || user.username }}</span>
+            <button v-if="user.role === 'ADMIN'" class="btn admin" @click="openAdmin">管理后台</button>
             <button class="btn ghost" @click="openMy">我的预约</button>
             <button class="btn ghost" @click="logout">退出</button>
           </template>
@@ -204,7 +237,6 @@ onMounted(loadVenues)
       </article>
     </main>
 
-    <!-- 登录/注册 -->
     <div v-if="showAuth" class="mask" @click.self="showAuth = false">
       <div class="dialog">
         <h2>{{ isRegister ? '注册' : '登录' }}</h2>
@@ -219,7 +251,6 @@ onMounted(loadVenues)
       </div>
     </div>
 
-    <!-- 预约弹窗 -->
     <div v-if="bookingVenue" class="mask" @click.self="bookingVenue = null">
       <div class="dialog wide">
         <h2>{{ bookingVenue.name }} · 预约</h2>
@@ -247,7 +278,6 @@ onMounted(loadVenues)
       </div>
     </div>
 
-    <!-- 我的预约 -->
     <div v-if="showMy" class="mask" @click.self="showMy = false">
       <div class="dialog wide">
         <h2>我的预约</h2>
@@ -270,6 +300,29 @@ onMounted(loadVenues)
         </div>
       </div>
     </div>
+
+    <div v-if="showAdmin" class="mask" @click.self="showAdmin = false">
+      <div class="dialog wide">
+        <h2>管理后台 · 预约审批</h2>
+        <p v-if="adminMsg" class="msg ok-msg">{{ adminMsg }}</p>
+        <p v-if="adminList.length === 0" class="tip">暂无预约</p>
+        <ul class="mylist">
+          <li v-for="r in adminList" :key="r.id">
+            <span class="mi strong">{{ r.userName }}</span>
+            <span class="mi">{{ r.venueName }}</span>
+            <span class="mi">{{ r.reserveDate }} {{ r.slotName }}</span>
+            <span class="badge">{{ statusText(r.status) }}</span>
+            <template v-if="r.status === 'PENDING'">
+              <button class="link ok" @click="audit(r.id, 'APPROVED')">通过</button>
+              <button class="link" @click="audit(r.id, 'REJECTED')">拒绝</button>
+            </template>
+          </li>
+        </ul>
+        <div class="dialog-actions">
+          <button class="btn ghost2" @click="showAdmin = false">关闭</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -289,6 +342,7 @@ body { font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; background: #f
 .btn { border: none; cursor: pointer; border-radius: 8px; padding: 8px 16px; font-size: 14px; background: #fff; color: #2b8ff5; font-weight: 600; transition: opacity .15s; }
 .btn:hover { opacity: .85; }
 .btn.ghost { background: rgba(255,255,255,.22); color: #fff; }
+.btn.admin { background: #fff5e0; color: #d68b00; }
 .btn.full { width: 100%; margin-top: 8px; background: #2b8ff5; color: #fff; padding: 11px; }
 .btn.full2 { background: #2b8ff5; color: #fff; padding: 10px 26px; }
 .btn.ghost2 { background: #eef2f7; color: #555; padding: 10px 22px; }
@@ -310,12 +364,13 @@ body { font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; background: #f
 
 .mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 100; }
 .dialog { background: #fff; border-radius: 16px; padding: 26px; width: 340px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
-.dialog.wide { width: 460px; max-height: 84vh; overflow: auto; }
+.dialog.wide { width: 500px; max-height: 84vh; overflow: auto; }
 .dialog h2 { text-align: center; margin-bottom: 16px; }
 .label { font-size: 13px; color: #888; margin: 14px 0 8px; }
 .ipt { width: 100%; padding: 11px 14px; margin-bottom: 10px; border: 1px solid #dfe4ea; border-radius: 8px; font-size: 14px; outline: none; }
 .ipt:focus { border-color: #2b8ff5; }
 .msg { color: #e74c3c; font-size: 13px; margin: 8px 0; text-align: center; }
+.ok-msg { color: #27ae60; }
 .switch { text-align: center; color: #2b8ff5; font-size: 13px; margin-top: 14px; cursor: pointer; }
 
 .slots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 6px; }
@@ -326,8 +381,10 @@ body { font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; background: #f
 .dialog-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 16px; }
 
 .mylist { list-style: none; margin-top: 8px; }
-.mylist li { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid #f0f3f7; font-size: 14px; }
+.mylist li { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid #f0f3f7; font-size: 14px; flex-wrap: wrap; }
 .mi { color: #555; }
-.badge { margin-left: auto; background: #e8f4ff; color: #2b8ff5; padding: 2px 10px; border-radius: 6px; font-size: 12px; }
+.mi.strong { font-weight: 600; color: #2c3e50; }
+.badge { background: #e8f4ff; color: #2b8ff5; padding: 2px 10px; border-radius: 6px; font-size: 12px; }
 .link { background: none; border: none; color: #e74c3c; cursor: pointer; font-size: 13px; }
+.link.ok { color: #27ae60; }
 </style>
