@@ -198,9 +198,13 @@ async function loadAdminReserve() {
   try { const res = await fetch('/api/admin/reservations', { headers: authHeaders() }); const data = await res.json(); adminList.value = Array.isArray(data) ? data : []; if (!Array.isArray(data)) adminMsg.value = data.message || '无权限' }
   catch (e) { adminMsg.value = '加载失败' }
 }
-async function audit(id, status) {
-  try { const res = await fetch('/api/admin/reservations/' + id + '/audit', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ status }) }); const data = await res.json(); adminMsg.value = data.message; if (data.code === 200) loadAdminReserve() }
+async function audit(id, status, reason) {
+  try { const res = await fetch('/api/admin/reservations/' + id + '/audit', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ status, reason }) }); const data = await res.json(); adminMsg.value = data.message; if (data.code === 200) loadAdminReserve() }
   catch (e) { adminMsg.value = '审批失败' }
+}
+async function doReject(id) {
+  const reason = window.prompt('请填写驳回理由：', '') || ''
+  audit(id, 'REJECTED', reason)
 }
 async function loadAdminVenues() {
   try { const res = await fetch('/api/admin/venues', { headers: authHeaders() }); adminVenues.value = await res.json() } catch (e) { adminMsg.value = '加载失败' }
@@ -391,6 +395,7 @@ onMounted(() => { loadVenues(); loadPublicContent() })
             <span class="mi">{{ r.reserveDate }} {{ r.slotName }}</span>
             <span class="badge">{{ statusText(r.status) }}</span>
             <button v-if="r.status === 'APPROVED'" class="link ok" @click="openQr(r)">签到码</button>
+            <span v-if="r.status === 'REJECTED' && r.rejectReason" style="color:#e74c3c;font-size:12px;flex-basis:100%;">驳回理由：{{ r.rejectReason }}</span>
             <button v-if="r.status === 'PENDING' || r.status === 'APPROVED'" class="link" @click="cancelRes(r.id)">取消</button>
           </li>
         </ul>
@@ -546,7 +551,7 @@ onMounted(() => { loadVenues(); loadPublicContent() })
               <span class="badge">{{ statusText(r.status) }}</span>
               <template v-if="r.status === 'PENDING'">
                 <button class="link ok" @click="audit(r.id, 'APPROVED')">通过</button>
-                <button class="link" @click="audit(r.id, 'REJECTED')">拒绝</button>
+                <button class="link" @click="doReject(r.id)">拒绝</button>
               </template>
             </li>
           </ul>

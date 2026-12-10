@@ -121,6 +121,7 @@ public class ReservationService {
             m.put("attendees", r.getAttendees());
             m.put("projectName", r.getProjectName());
             m.put("status", r.getStatus());
+            m.put("rejectReason", r.getRejectReason() == null ? "" : r.getRejectReason());
             m.put("qrToken", r.getQrToken() == null ? "" : r.getQrToken());
             m.put("createTime", r.getCreateTime() == null ? "" : r.getCreateTime().toString());
             out.add(m);
@@ -186,13 +187,14 @@ public class ReservationService {
             m.put("attendees", r.getAttendees());
             m.put("projectName", r.getProjectName());
             m.put("status", r.getStatus());
+            m.put("rejectReason", r.getRejectReason() == null ? "" : r.getRejectReason());
             m.put("createTime", r.getCreateTime() == null ? "" : r.getCreateTime().toString());
             out.add(m);
         }
         return out;
     }
 
-    public Map<String, Object> audit(Long auditorId, Long id, String status) {
+    public Map<String, Object> audit(Long auditorId, Long id, String status, String reason) {
         Map<String, Object> res = new HashMap<>();
         Reservation r = reservationMapper.selectById(id);
         if (r == null) {
@@ -208,6 +210,11 @@ public class ReservationService {
         r.setStatus(status);
         r.setAuditorId(auditorId);
         r.setAuditTime(LocalDateTime.now());
+        if ("REJECTED".equals(status)) {
+            r.setRejectReason(reason == null ? "" : reason);
+        } else {
+            r.setRejectReason("");
+        }
         reservationMapper.updateById(r);
         res.put("code", 200);
         res.put("message", "APPROVED".equals(status) ? "已通过" : "已拒绝");

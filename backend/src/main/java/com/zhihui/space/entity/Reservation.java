@@ -37,5 +37,7 @@ public class Reservation {
 
     private LocalDateTime auditTime;
 
+    private String rejectReason;
+
     private LocalDateTime createTime;
 }

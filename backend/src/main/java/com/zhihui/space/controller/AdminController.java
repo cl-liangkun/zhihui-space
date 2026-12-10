@@ -74,7 +74,7 @@ public class AdminController {
         Claims c = adminClaims(auth);
         if (c == null) return deny();
         Long auditorId = ((Number) c.get("uid")).longValue();
-        return reservationService.audit(auditorId, id, body.get("status"));
+        return reservationService.audit(auditorId, id, body.get("status"), body.get("reason"));
     }
 
     // ===== 场馆管理 =====
