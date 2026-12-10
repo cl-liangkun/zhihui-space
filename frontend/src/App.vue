@@ -53,6 +53,7 @@ const activities = ref([])
 const notices = ref([])
 const adminNoticeForm = ref({ title: '', content: '' })
 const adminActForm = ref({ title: '', content: '', location: '', startTime: '' })
+const stats = ref(null)
 
 function authHeaders() {
   return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token.value }
@@ -191,6 +192,7 @@ async function switchAdminTab(tab) {
   else if (tab === 'apply') loadAdminApplies()
   else if (tab === 'user') loadAdminUsers()
   else if (tab === 'content') loadPublicContent()
+  else if (tab === 'stats') loadStats()
 }
 async function loadAdminReserve() {
   try { const res = await fetch('/api/admin/reservations', { headers: authHeaders() }); const data = await res.json(); adminList.value = Array.isArray(data) ? data : []; if (!Array.isArray(data)) adminMsg.value = data.message || '无权限' }
@@ -238,6 +240,17 @@ async function toggleUser(id, status) {
   catch (e) { adminMsg.value = '操作失败' }
 }
 
+async function loadStats() {
+  try {
+    const res = await fetch('/api/admin/stats', { headers: authHeaders() })
+    const d = await res.json()
+    if (d && d.totals) { stats.value = d } else { stats.value = null; adminMsg.value = d.message || '无权限' }
+  } catch (e) { adminMsg.value = '加载失败' }
+}
+function barWidth(count, arr) {
+  const max = Math.max(1, ...arr.map(x => x.count))
+  return Math.round((count / max) * 100) + '%'
+}
 async function loadPublicContent() {
   try { const a = await fetch('/api/activities'); activities.value = await a.json() } catch (e) {}
   try { const n = await fetch('/api/notices'); notices.value = await n.json() } catch (e) {}
@@ -461,8 +474,41 @@ onMounted(() => { loadVenues(); loadPublicContent() })
           <span class="tab" :class="{ active: adminTab === 'apply' }" @click="switchAdminTab('apply')">申领审批</span>
           <span class="tab" :class="{ active: adminTab === 'user' }" @click="switchAdminTab('user')">用户管理</span>
           <span class="tab" :class="{ active: adminTab === 'content' }" @click="switchAdminTab('content')">活动公告</span>
+          <span class="tab" :class="{ active: adminTab === 'stats' }" @click="switchAdminTab('stats')">统计看板</span>
         </div>
         <p v-if="adminMsg" class="msg ok-msg">{{ adminMsg }}</p>
+
+        <div v-if="adminTab === 'stats'">
+          <div v-if="stats" class="stat-cards">
+            <div class="stat-card"><div class="num">{{ stats.totals.reservations }}</div><div class="lbl">预约总数</div></div>
+            <div class="stat-card"><div class="num">{{ stats.totals.venues }}</div><div class="lbl">场馆数</div></div>
+            <div class="stat-card"><div class="num">{{ stats.totals.devices }}</div><div class="lbl">设备数</div></div>
+            <div class="stat-card"><div class="num">{{ stats.totals.deviceApplies }}</div><div class="lbl">设备申领</div></div>
+          </div>
+          <template v-if="stats">
+            <h4 class="stat-h">场馆预约次数</h4>
+            <div class="bars">
+              <div v-for="s in stats.venueStats" :key="s.name" class="bar-row">
+                <span class="bar-name">{{ s.name }}</span>
+                <div class="bar-track"><div class="bar-fill" :style="{ width: barWidth(s.count, stats.venueStats) }"></div></div>
+                <span class="bar-num">{{ s.count }}</span>
+              </div>
+            </div>
+            <h4 class="stat-h">设备借用次数</h4>
+            <div class="bars">
+              <div v-for="s in stats.deviceStats" :key="s.name" class="bar-row">
+                <span class="bar-name">{{ s.name }}</span>
+                <div class="bar-track"><div class="bar-fill alt" :style="{ width: barWidth(s.count, stats.deviceStats) }"></div></div>
+                <span class="bar-num">{{ s.count }}</span>
+              </div>
+            </div>
+            <h4 class="stat-h">预约状态分布</h4>
+            <div class="status-tags">
+              <span v-for="(v, k) in stats.statusStats" :key="k" class="status-tag">{{ statusText(k) }}：{{ v }}</span>
+            </div>
+          </template>
+          <p v-else class="tip">加载统计中...</p>
+        </div>
 
         <div v-if="adminTab === 'content'">
           <div class="formgrid">
@@ -661,4 +707,18 @@ body { font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; background: #f
 .notice-title { font-weight: 600; color: #2c3e50; margin-bottom: 4px; }
 .notice-body { font-size: 13px; color: #777; line-height: 1.6; }
 .notice-meta { font-size: 12px; color: #2b8ff5; margin-top: 4px; }
+.stat-cards { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; margin-bottom: 16px; }
+.stat-card { background: #f4f8ff; border-radius: 10px; padding: 14px; text-align: center; }
+.stat-card .num { font-size: 24px; font-weight: 700; color: #2b8ff5; }
+.stat-card .lbl { font-size: 12px; color: #888; margin-top: 4px; }
+.stat-h { font-size: 14px; color: #2c3e50; margin: 16px 0 10px; }
+.bars { display: flex; flex-direction: column; gap: 8px; }
+.bar-row { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.bar-name { width: 140px; color: #555; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { flex: 1; height: 16px; background: #eef2f7; border-radius: 8px; overflow: hidden; }
+.bar-fill { height: 100%; background: linear-gradient(90deg,#4facfe,#00f2fe); border-radius: 8px; transition: width .4s; }
+.bar-fill.alt { background: linear-gradient(90deg,#43e97b,#38f9d7); }
+.bar-num { width: 34px; text-align: right; color: #2c3e50; font-weight: 600; }
+.status-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.status-tag { background: #e8f4ff; color: #2b8ff5; padding: 4px 12px; border-radius: 8px; font-size: 13px; }
 </style>
