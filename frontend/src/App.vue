@@ -54,6 +54,9 @@ const notices = ref([])
 const adminNoticeForm = ref({ title: '', content: '' })
 const adminActForm = ref({ title: '', content: '', location: '', startTime: '' })
 const stats = ref(null)
+const showNotif = ref(false)
+const notifications = ref([])
+const unread = ref(0)
 
 function authHeaders() {
   return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token.value }
@@ -80,6 +83,7 @@ async function submitAuth() {
     localStorage.setItem('zhihui_token', data.token)
     localStorage.setItem('zhihui_user', JSON.stringify(data.user))
     token.value = data.token; user.value = data.user
+    loadUnread()
     showAuth.value = false; form.value = { username: '', password: '', nickname: '' }
   } catch (e) { authMsg.value = '请求失败：' + e.message }
 }
@@ -255,6 +259,19 @@ function barWidth(count, arr) {
   const max = Math.max(1, ...arr.map(x => x.count))
   return Math.round((count / max) * 100) + '%'
 }
+async function loadUnread() {
+  if (!token.value) { unread.value = 0; return }
+  try { const r = await fetch('/api/notifications/unread-count', { headers: authHeaders() }); const d = await r.json(); unread.value = d.count || 0 } catch (e) {}
+}
+async function openNotif() {
+  showNotif.value = true
+  try {
+    const r = await fetch('/api/notifications/my', { headers: authHeaders() })
+    notifications.value = await r.json()
+    for (const n of notifications.value) { if (n.isRead === 0) fetch('/api/notifications/' + n.id + '/read', { method: 'PUT', headers: authHeaders() }) }
+    unread.value = 0
+  } catch (e) {}
+}
 async function loadPublicContent() {
   try { const a = await fetch('/api/activities'); activities.value = await a.json() } catch (e) {}
   try { const n = await fetch('/api/notices'); notices.value = await n.json() } catch (e) {}
@@ -277,7 +294,7 @@ async function deleteActivity(id) {
 const statusText = s => ({ PENDING: '待审核', APPROVED: '已通过', REJECTED: '已拒绝', CANCELED: '已取消', CHECKED: '已签到', RETURNED: '已归还' }[s] || s)
 const levelText = l => ({ 1: '普通', 2: '重要', 3: '核心' }[l] || '普通')
 
-onMounted(() => { loadVenues(); loadPublicContent() })
+onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
 </script>
 
 <template>
@@ -292,6 +309,7 @@ onMounted(() => { loadVenues(); loadPublicContent() })
             <button class="btn ghost" @click="openMy">我的预约</button>
             <button class="btn ghost" @click="openDevices">设备库</button>
             <button class="btn ghost" @click="openMyApply">我的申领</button>
+            <button class="btn ghost" @click="openNotif">🔔<span v-if="unread > 0" style="background:#e74c3c;color:#fff;border-radius:10px;font-size:11px;padding:1px 6px;margin-left:2px;">{{ unread }}</span></button>
             <button class="btn ghost" @click="logout">退出</button>
           </template>
           <template v-else>
@@ -465,6 +483,21 @@ onMounted(() => { loadVenues(); loadPublicContent() })
           </li>
         </ul>
         <div class="dialog-actions"><button class="btn ghost2" @click="showMyApply = false">关闭</button></div>
+      </div>
+    </div>
+
+    <!-- 站内通知 -->
+    <div v-if="showNotif" class="mask" @click.self="showNotif = false">
+      <div class="dialog wide">
+        <h2>消息通知</h2>
+        <p v-if="notifications.length === 0" class="tip">暂无通知</p>
+        <ul class="mylist">
+          <li v-for="n in notifications" :key="n.id">
+            <span class="mi strong">{{ n.title }}</span>
+            <span class="mi" style="flex-basis:100%;">{{ n.content }}</span>
+          </li>
+        </ul>
+        <div class="dialog-actions"><button class="btn ghost2" @click="showNotif = false">关闭</button></div>
       </div>
     </div>
 

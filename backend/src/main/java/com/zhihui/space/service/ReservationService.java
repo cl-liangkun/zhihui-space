@@ -30,15 +30,18 @@ public class ReservationService {
     private final TimeSlotMapper timeSlotMapper;
     private final VenueMapper venueMapper;
     private final UserMapper userMapper;
+    private final NotificationService notificationService;
 
     private static final List<String> ACTIVE = List.of("PENDING", "APPROVED", "CHECKED");
 
     public ReservationService(ReservationMapper reservationMapper, TimeSlotMapper timeSlotMapper,
-                              VenueMapper venueMapper, UserMapper userMapper) {
+                              VenueMapper venueMapper, UserMapper userMapper,
+                              NotificationService notificationService) {
         this.reservationMapper = reservationMapper;
         this.timeSlotMapper = timeSlotMapper;
         this.venueMapper = venueMapper;
         this.userMapper = userMapper;
+        this.notificationService = notificationService;
     }
 
     public List<Map<String, Object>> calendar(Long venueId, String date) {
@@ -216,6 +219,11 @@ public class ReservationService {
             r.setRejectReason("");
         }
         reservationMapper.updateById(r);
+        String title = "APPROVED".equals(status) ? "预约已通过" : "预约被驳回";
+        String msg = "APPROVED".equals(status)
+                ? "你的场馆预约已通过，请按时到场并扫码签到。"
+                : "你的场馆预约被驳回" + (reason == null || reason.isBlank() ? "。" : "，理由：" + reason);
+        notificationService.create(r.getUserId(), title, msg);
         res.put("code", 200);
         res.put("message", "APPROVED".equals(status) ? "已通过" : "已拒绝");
         return res;
