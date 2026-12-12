@@ -463,6 +463,9 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
             <span class="mi">{{ r.reserveDate }} {{ r.slotName }}</span>
             <span class="badge">{{ statusText(r.status) }}</span>
             <button v-if="r.status === 'APPROVED'" class="link ok" @click="openQr(r)">签到码</button>
+            <span v-if="r.purpose || r.projectName || r.attendees" style="color:#888;font-size:12px;flex-basis:100%;">
+              用途：{{ r.purpose || '—' }} · 人数：{{ r.attendees || 0 }}{{ r.projectName ? ' · 项目：' + r.projectName : '' }}
+            </span>
             <span v-if="r.status === 'REJECTED' && r.rejectReason" style="color:#e74c3c;font-size:12px;flex-basis:100%;">驳回理由：{{ r.rejectReason }}</span>
             <button v-if="r.status === 'PENDING' || r.status === 'APPROVED'" class="link" @click="cancelRes(r.id)">取消</button>
           </li>
