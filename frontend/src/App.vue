@@ -461,7 +461,7 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
             <h3>{{ d.name }}</h3>
             <p class="desc">{{ d.description }}</p>
             <div class="devfoot">
-              <span class="stock" :class="{ low: d.available <= 2 }">可借 {{ d.available }} / {{ d.quantity }}</span>
+              <span class="stock" :class="{ low: d.available <= 2 }"><template v-if="d.available <= 2 && d.available > 0">⚠ 仅剩 </template><template v-else-if="d.available <= 0">已借完 · </template>可借 {{ d.available }} / {{ d.quantity }}</span>
               <button class="link ok" :disabled="d.available <= 0 || d.status === 2" @click="openApply(d)">申领</button>
             </div>
           </div>
@@ -641,7 +641,7 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
           <ul class="mylist">
             <li v-for="d in adminDevices" :key="d.id">
               <span class="mi strong">{{ d.name }}</span><span class="mi">{{ d.code }}</span><span class="mi">{{ d.type }}</span>
-              <span class="badge">可借 {{ d.available }}/{{ d.quantity }}</span>
+              <span class="badge" :class="{ off: d.available <= 2 }">可借 {{ d.available }}/{{ d.quantity }}<template v-if="d.available <= 2"> ⚠</template></span>
               <button class="link" @click="deleteDevice(d.id)">删除</button>
             </li>
           </ul>
