@@ -255,6 +255,18 @@ async function loadStats() {
     if (d && d.totals) { stats.value = d } else { stats.value = null; adminMsg.value = d.message || '无权限' }
   } catch (e) { adminMsg.value = '加载失败' }
 }
+async function exportStats() {
+  try {
+    const res = await fetch('/api/admin/stats/export', { headers: authHeaders() })
+    const blob = await res.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = '统计报表.csv'
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch (e) { adminMsg.value = '导出失败' }
+}
 function barWidth(count, arr) {
   const max = Math.max(1, ...arr.map(x => x.count))
   return Math.round((count / max) * 100) + '%'
@@ -543,6 +555,9 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
             <h4 class="stat-h">预约状态分布</h4>
             <div class="status-tags">
               <span v-for="(v, k) in stats.statusStats" :key="k" class="status-tag">{{ statusText(k) }}：{{ v }}</span>
+            </div>
+            <div style="text-align:right;margin-top:14px;">
+              <button class="btn full2" @click="exportStats">导出统计报表 CSV</button>
             </div>
           </template>
           <p v-else class="tip">加载统计中...</p>

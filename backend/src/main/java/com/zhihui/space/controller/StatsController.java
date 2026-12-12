@@ -3,6 +3,7 @@ package com.zhihui.space.controller;
 import com.zhihui.space.service.StatsService;
 import com.zhihui.space.util.JwtUtil;
 import io.jsonwebtoken.Claims;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
@@ -44,5 +45,16 @@ public class StatsController {
             return r;
         }
         return statsService.stats();
+    }
+
+    @GetMapping(value = "/stats/export", produces = "text/csv;charset=UTF-8")
+    public ResponseEntity<String> export(@RequestHeader(value = "Authorization", required = false) String auth) {
+        if (adminClaims(auth) == null) {
+            return ResponseEntity.status(403).body("forbidden");
+        }
+        String csv = "\uFEFF" + statsService.exportCsv();
+        return ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename=stats.csv")
+                .body(csv);
     }
 }

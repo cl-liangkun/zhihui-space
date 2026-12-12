@@ -73,4 +73,19 @@ public class StatsService {
         result.put("totals", totals);
         return result;
     }
+
+    @SuppressWarnings("unchecked")
+    public String exportCsv() {
+        Map<String, Object> s = stats();
+        StringBuilder sb = new StringBuilder("类型,名称,次数\n");
+        List<Map<String, Object>> venueStats = (List<Map<String, Object>>) s.get("venueStats");
+        for (Map<String, Object> m : venueStats) {
+            sb.append("场馆,").append(m.get("name")).append(",").append(m.get("count")).append("\n");
+        }
+        List<Map<String, Object>> deviceStats = (List<Map<String, Object>>) s.get("deviceStats");
+        for (Map<String, Object> m : deviceStats) {
+            sb.append("设备,").append(m.get("name")).append(",").append(m.get("count")).append("\n");
+        }
+        return sb.toString();
+    }
 }
