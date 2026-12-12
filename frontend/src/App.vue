@@ -54,6 +54,7 @@ const notices = ref([])
 const adminNoticeForm = ref({ title: '', content: '' })
 const adminActForm = ref({ title: '', content: '', location: '', startTime: '' })
 const stats = ref(null)
+const adminRepairs = ref([])
 const showNotif = ref(false)
 const notifications = ref([])
 const unread = ref(0)
@@ -156,6 +157,12 @@ async function openDevices() {
   try { const res = await fetch('/api/devices'); devices.value = await res.json() }
   catch (e) { applyMsg.value = '加载设备失败' }
 }
+function reportDevice(id) {
+  if (!token.value) { openAuth(false); return }
+  const reason = window.prompt('请描述设备问题：', '') || ''
+  fetch('/api/device-repairs', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ deviceId: String(id), reason }) })
+    .then(r => r.json()).then(d => alert(d.message || '已提交报修')).catch(() => alert('报修失败'))
+}
 function openApply(d) {
   if (!token.value) { openAuth(false); return }
   applyDevice.value = d; applyQty.value = 1; applyReason.value = ''; applyMsg.value = ''
@@ -197,6 +204,7 @@ async function switchAdminTab(tab) {
   else if (tab === 'user') loadAdminUsers()
   else if (tab === 'content') loadPublicContent()
   else if (tab === 'stats') loadStats()
+  else if (tab === 'repairs') loadAdminRepairs()
 }
 async function loadAdminReserve() {
   try { const res = await fetch('/api/admin/reservations', { headers: authHeaders() }); const data = await res.json(); adminList.value = Array.isArray(data) ? data : []; if (!Array.isArray(data)) adminMsg.value = data.message || '无权限' }
@@ -248,6 +256,12 @@ async function toggleUser(id, status) {
   catch (e) { adminMsg.value = '操作失败' }
 }
 
+async function loadAdminRepairs() {
+  try { const res = await fetch('/api/admin/device-repairs', { headers: authHeaders() }); adminRepairs.value = await res.json() } catch (e) { adminMsg.value = '加载失败' }
+}
+async function fixRepair(id) {
+  try { const res = await fetch('/api/admin/device-repairs/' + id + '/fix', { method: 'PUT', headers: authHeaders() }); const d = await res.json(); adminMsg.value = d.message; if (d.code === 200) loadAdminRepairs() } catch (e) { adminMsg.value = '操作失败' }
+}
 async function loadStats() {
   try {
     const res = await fetch('/api/admin/stats', { headers: authHeaders() })
@@ -287,6 +301,14 @@ async function openNotif() {
 async function loadPublicContent() {
   try { const a = await fetch('/api/activities'); activities.value = await a.json() } catch (e) {}
   try { const n = await fetch('/api/notices'); notices.value = await n.json() } catch (e) {}
+}
+async function signupActivity(id) {
+  if (!token.value) { openAuth(false); return }
+  try {
+    const res = await fetch('/api/activities/' + id + '/signup', { method: 'POST', headers: authHeaders() })
+    const d = await res.json()
+    alert(d.message || (d.code === 200 ? '报名成功' : '报名失败'))
+  } catch (e) { alert('报名失败') }
 }
 async function createNotice() {
   if (!adminNoticeForm.value.title) { adminMsg.value = '公告标题不能为空'; return }
@@ -374,6 +396,9 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
           <div class="notice-title">{{ a.title }}</div>
           <div class="notice-body">{{ a.content }}</div>
           <div class="notice-meta">📍 {{ a.location }} · 🕐 {{ a.startTime }}</div>
+          <div style="margin-top:8px;">
+            <button class="btn full2" style="padding:6px 14px;font-size:13px;" @click="signupActivity(a.id)">报名参加</button>
+          </div>
         </div>
       </div>
     </section>
@@ -463,6 +488,7 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
             <div class="devfoot">
               <span class="stock" :class="{ low: d.available <= 2 }"><template v-if="d.available <= 2 && d.available > 0">⚠ 仅剩 </template><template v-else-if="d.available <= 0">已借完 · </template>可借 {{ d.available }} / {{ d.quantity }}</span>
               <button class="link ok" :disabled="d.available <= 0 || d.status === 2" @click="openApply(d)">申领</button>
+              <button class="link" @click="reportDevice(d.id)">报修</button>
             </div>
           </div>
         </div>
@@ -530,8 +556,21 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
           <span class="tab" :class="{ active: adminTab === 'user' }" @click="switchAdminTab('user')">用户管理</span>
           <span class="tab" :class="{ active: adminTab === 'content' }" @click="switchAdminTab('content')">活动公告</span>
           <span class="tab" :class="{ active: adminTab === 'stats' }" @click="switchAdminTab('stats')">统计看板</span>
+          <span class="tab" :class="{ active: adminTab === 'repairs' }" @click="switchAdminTab('repairs')">报修处理</span>
         </div>
         <p v-if="adminMsg" class="msg ok-msg">{{ adminMsg }}</p>
+
+        <div v-if="adminTab === 'repairs'">
+          <p v-if="adminRepairs.length === 0" class="tip">暂无报修</p>
+          <ul class="mylist">
+            <li v-for="r in adminRepairs" :key="r.id">
+              <span class="mi strong">{{ r.deviceName }}</span>
+              <span class="mi">{{ r.userName }} · {{ r.reason }}</span>
+              <span class="badge">{{ r.status === 'FIXED' ? '已修复' : '待处理' }}</span>
+              <button v-if="r.status === 'PENDING'" class="link ok" @click="fixRepair(r.id)">标记修复</button>
+            </li>
+          </ul>
+        </div>
 
         <div v-if="adminTab === 'stats'">
           <div v-if="stats" class="stat-cards">
