@@ -50,6 +50,7 @@ const showMyApply = ref(false)
 const myApplies = ref([])
 const myApplyMsg = ref('')
 const activities = ref([])
+const deviceCount = ref(0)
 const notices = ref([])
 const adminNoticeForm = ref({ title: '', content: '' })
 const adminActForm = ref({ title: '', content: '', location: '', startTime: '' })
@@ -301,6 +302,7 @@ async function openNotif() {
 async function loadPublicContent() {
   try { const a = await fetch('/api/activities'); activities.value = await a.json() } catch (e) {}
   try { const n = await fetch('/api/notices'); notices.value = await n.json() } catch (e) {}
+  try { const dv = await fetch('/api/devices'); const arr = await dv.json(); deviceCount.value = Array.isArray(arr) ? arr.length : 0 } catch (e) {}
 }
 async function signupActivity(id) {
   if (!token.value) { openAuth(false); return }
@@ -358,6 +360,12 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
       <p>校园科创实训资产调度平台</p>
       <div class="hero-tags">
         <span>🏛 场馆预约</span><span>🔧 设备调度</span><span>🚀 科创活动</span><span>📊 统计监管</span>
+      </div>
+      <div class="hero-stats">
+        <div><b>{{ venues.length }}</b><span>场馆资源</span></div>
+        <div><b>{{ deviceCount }}</b><span>实训设备</span></div>
+        <div><b>{{ activities.length }}</b><span>科创活动</span></div>
+        <div><b>4</b><span>类资源调度</span></div>
       </div>
     </header>
 
@@ -827,4 +835,8 @@ body { font-family: 'Microsoft YaHei','PingFang SC','Segoe UI',sans-serif; backg
 .cv1 { background: linear-gradient(135deg,#e3f6ee,#f0fbf6); }
 .cv2 { background: linear-gradient(135deg,#fff0e0,#fff8ef); }
 .cv3 { background: linear-gradient(135deg,#f3e9ff,#faf3ff); }
+.hero-stats { display: flex; justify-content: center; flex-wrap: wrap; gap: 30px; margin-top: 22px; }
+.hero-stats div { text-align: center; }
+.hero-stats b { display: block; font-size: 26px; font-weight: 800; line-height: 1.1; }
+.hero-stats span { font-size: 12px; opacity: .85; }
 </style>
