@@ -305,6 +305,7 @@ async function deleteActivity(id) {
 
 const statusText = s => ({ PENDING: '待审核', APPROVED: '已通过', REJECTED: '已拒绝', CANCELED: '已取消', CHECKED: '已签到', RETURNED: '已归还' }[s] || s)
 const levelText = l => ({ 1: '普通', 2: '重要', 3: '核心' }[l] || '普通')
+const typeEmoji = t => ({ 教室: '🏫', 报告厅: '🎤', 体育馆: '🏀', 实验室: '🔬', 体育场: '🏃' }[t] || '🏛')
 
 onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
 </script>
@@ -333,6 +334,9 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
       </div>
       <h1>智汇空间</h1>
       <p>校园科创实训资产调度平台</p>
+      <div class="hero-tags">
+        <span>🏛 场馆预约</span><span>🔧 设备调度</span><span>🚀 科创活动</span><span>📊 统计监管</span>
+      </div>
     </header>
 
     <main class="grid">
@@ -340,6 +344,7 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
       <div v-else-if="error" class="tip error">{{ error }}</div>
       <div v-else-if="venues.length === 0" class="tip">暂无场馆</div>
       <article v-for="v in venues" :key="v.id" class="card" @click="openBooking(v)">
+        <div class="cover" :class="'cv' + (v.id % 4)">{{ typeEmoji(v.type) }}</div>
         <div class="card-top">
           <span class="level" :class="'lv' + (v.level || 1)">{{ levelText(v.level) }}级</span>
           <span class="type">{{ v.type }}</span>
@@ -677,16 +682,16 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
 
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; background: #f4f6f9; color: #2c3e50; }
+body { font-family: 'Microsoft YaHei','PingFang SC','Segoe UI',sans-serif; background: radial-gradient(1200px 520px at 50% -10%, #e8f1ff 0, #f6f8fb 55%, #f6f8fb 100%) #f6f8fb; color: #1f2d3d; -webkit-font-smoothing: antialiased; }
 .page { max-width: 1100px; margin: 0 auto; padding: 0 20px 60px; }
-.hero { background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); margin: 0 -20px 32px; padding: 18px 20px 40px; color: #fff; border-radius: 0 0 20px 20px; }
+.hero { position: relative; overflow: hidden; background: linear-gradient(135deg,#5b8def 0%,#6a5cff 45%,#00c2a8 100%); margin: 0 -20px 30px; padding: 20px 24px 52px; color: #fff; border-radius: 0 0 26px 26px; box-shadow: 0 18px 44px -18px rgba(91,141,239,.6); }
 .topbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
 .logo { font-size: 20px; font-weight: 700; letter-spacing: 1px; }
 .auth-area { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hello { font-size: 14px; opacity: .95; }
 .hero h1 { text-align: center; font-size: 34px; letter-spacing: 2px; margin-top: 24px; }
 .hero p { text-align: center; margin-top: 8px; opacity: .9; font-size: 15px; }
-.btn { border: none; cursor: pointer; border-radius: 8px; padding: 8px 14px; font-size: 14px; background: #fff; color: #2b8ff5; font-weight: 600; transition: opacity .15s; }
+.btn { border: none; cursor: pointer; border-radius: 12px; padding: 9px 16px; font-size: 14px; background: #fff; color: #5b8def; font-weight: 600; transition: transform .15s ease, box-shadow .15s ease, opacity .15s; box-shadow: 0 4px 12px rgba(91,141,239,.18); }
 .btn:hover { opacity: .85; }
 .btn.ghost { background: rgba(255,255,255,.22); color: #fff; }
 .btn.admin { background: #fff5e0; color: #d68b00; }
@@ -696,7 +701,7 @@ body { font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; background: #f
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 22px; }
 .tip { text-align: center; padding: 30px 0; color: #888; }
 .tip.error { color: #e74c3c; }
-.card { background: #fff; border-radius: 14px; padding: 22px; box-shadow: 0 4px 18px rgba(0,0,0,.06); transition: transform .18s, box-shadow .18s; cursor: pointer; }
+.card { background: #fff; border-radius: 18px; padding: 22px; box-shadow: 0 6px 24px -8px rgba(31,45,61,.14); transition: transform .22s cubic-bezier(.2,.8,.2,1), box-shadow .22s; cursor: pointer; border: 1px solid rgba(31,45,61,.045); }
 .card:hover { transform: translateY(-4px); box-shadow: 0 10px 28px rgba(79,172,254,.18); }
 .card-top { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .type { background: #e8f4ff; color: #2b8ff5; font-size: 12px; padding: 3px 10px; border-radius: 8px; }
@@ -711,8 +716,10 @@ body { font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; background: #f
 .level.small { font-size: 11px; padding: 2px 8px; }
 .lv1 { background: #eef7ee; color: #43a047; } .lv2 { background: #fff4e5; color: #ef8b00; } .lv3 { background: #ffe8e8; color: #e74c3c; }
 .lvtxt1 { color: #43a047; } .lvtxt2 { color: #ef8b00; } .lvtxt3 { color: #e74c3c; }
-.mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 100; }
-.dialog { background: #fff; border-radius: 16px; padding: 26px; width: 350px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+.mask { position: fixed; inset: 0; background: rgba(24,33,47,.42); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 100; animation: fadeIn .18s ease; }
+.dialog { background: #fff; border-radius: 20px; padding: 26px; width: 350px; box-shadow: 0 30px 80px -20px rgba(24,33,47,.55); animation: pop .22s cubic-bezier(.2,.8,.2,1); }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
 .dialog.wide { width: 560px; max-height: 86vh; overflow: auto; }
 .dialog h2 { text-align: center; margin-bottom: 16px; }
 .label { font-size: 13px; color: #888; margin: 14px 0 8px; }
@@ -774,4 +781,11 @@ body { font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; background: #f
 .bar-num { width: 34px; text-align: right; color: #2c3e50; font-weight: 600; }
 .status-tags { display: flex; flex-wrap: wrap; gap: 8px; }
 .status-tag { background: #e8f4ff; color: #2b8ff5; padding: 4px 12px; border-radius: 8px; font-size: 13px; }
+.hero-tags { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.hero-tags span { background: rgba(255,255,255,.18); padding: 5px 12px; border-radius: 20px; font-size: 13px; }
+.cover { height: 86px; border-radius: 12px; margin-bottom: 14px; display: flex; align-items: center; justify-content: center; font-size: 36px; }
+.cv0 { background: linear-gradient(135deg,#dbe8ff,#eef4ff); }
+.cv1 { background: linear-gradient(135deg,#e3f6ee,#f0fbf6); }
+.cv2 { background: linear-gradient(135deg,#fff0e0,#fff8ef); }
+.cv3 { background: linear-gradient(135deg,#f3e9ff,#faf3ff); }
 </style>
