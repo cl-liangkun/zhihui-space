@@ -45,15 +45,16 @@ if [ ! -f "$DB_PWD_FILE" ]; then
   echo "$DB_PWD" > "$DB_PWD_FILE"
   chmod 600 "$DB_PWD_FILE"
   mysql -e "ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY '$DB_PWD'; FLUSH PRIVILEGES;"
-  mysql --default-character-set=utf8mb4 < "$APP_DIR/sql/init.sql"
-  mysql --default-character-set=utf8mb4 zhihui_space < "$APP_DIR/sql/upgrade_level.sql"
-  mysql --default-character-set=utf8mb4 zhihui_space < "$APP_DIR/sql/upgrade_platform.sql"
-  mysql --default-character-set=utf8mb4 zhihui_space < "$APP_DIR/sql/upgrade_extra.sql"
-  mysql --default-character-set=utf8mb4 --force zhihui_space < "$APP_DIR/sql/upgrade_cancel.sql" || true
+  mysql -uroot -p"$DB_PWD" --default-character-set=utf8mb4 < "$APP_DIR/sql/init.sql"
+  mysql -uroot -p"$DB_PWD" --default-character-set=utf8mb4 zhihui_space < "$APP_DIR/sql/upgrade_level.sql"
+  mysql -uroot -p"$DB_PWD" --default-character-set=utf8mb4 zhihui_space < "$APP_DIR/sql/upgrade_platform.sql"
+  mysql -uroot -p"$DB_PWD" --default-character-set=utf8mb4 zhihui_space < "$APP_DIR/sql/upgrade_extra.sql"
+  mysql -uroot -p"$DB_PWD" --default-character-set=utf8mb4 --force zhihui_space < "$APP_DIR/sql/upgrade_cancel.sql" || true
   echo "数据库初始化完成，MySQL root 密码保存在 $DB_PWD_FILE"
 else
   echo "数据库已初始化过，执行增量脚本（已存在的列会被自动忽略）..."
-  mysql --default-character-set=utf8mb4 --force zhihui_space < "$APP_DIR/sql/upgrade_cancel.sql" 2>/dev/null || true
+  mysql -uroot -p"$DB_PWD" --default-character-set=utf8mb4 --force zhihui_space < "$APP_DIR/sql/upgrade_cancel.sql" || true
+  echo "增量脚本执行完毕"
 fi
 DB_PWD=$(cat "$DB_PWD_FILE")
 
