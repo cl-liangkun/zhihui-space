@@ -39,5 +39,7 @@ public class Reservation {
 
     private String rejectReason;
 
+    private String cancelReason;
+
     private LocalDateTime createTime;
 }

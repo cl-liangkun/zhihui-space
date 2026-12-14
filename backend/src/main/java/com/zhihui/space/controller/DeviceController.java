@@ -79,4 +79,16 @@ public class DeviceController {
         String note = body == null ? "" : body.get("damageNote");
         return deviceService.returnApply(userId, id, note);
     }
+
+    @PutMapping("/device-applies/{id}/cancel")
+    public Object cancelApply(@RequestHeader(value = "Authorization", required = false) String auth,
+                              @PathVariable Long id,
+                              @RequestBody(required = false) Map<String, String> body) {
+        Long userId = uid(auth);
+        if (userId == null) {
+            return needLogin();
+        }
+        String reason = body == null ? "" : body.get("reason");
+        return deviceService.cancelApply(userId, id, reason);
+    }
 }

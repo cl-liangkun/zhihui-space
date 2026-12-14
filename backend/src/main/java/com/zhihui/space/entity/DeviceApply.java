@@ -28,6 +28,8 @@ public class DeviceApply {
 
     private String damageNote;
 
+    private String cancelReason;
+
     private Long auditorId;
 
     private LocalDateTime auditTime;

@@ -1,10 +1,12 @@
 <script setup>
-import { ref, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import QRCode from 'qrcode'
 
 const token = ref(localStorage.getItem('zhihui_token'))
 const user = ref(JSON.parse(localStorage.getItem('zhihui_user') || 'null'))
 const venues = ref([])
+const venueKeyword = ref('')
+const venueType = ref('')
 const loading = ref(true)
 const error = ref('')
 
@@ -28,6 +30,10 @@ const myMsg = ref('')
 
 const showAdmin = ref(false)
 const adminTab = ref('reserve')
+const adminResStatus = ref('')
+const adminResKeyword = ref('')
+const adminApplyStatus = ref('')
+const adminApplyKeyword = ref('')
 const adminList = ref([])
 const adminMsg = ref('')
 const adminVenues = ref([])
@@ -133,11 +139,24 @@ async function openMy() {
   } catch (e) { myMsg.value = '加载失败' }
 }
 async function cancelRes(id) {
+  const reason = window.prompt('请填写取消原因（必填，便于留存记录）：', '')
+  if (reason === null) return
+  if (!reason.trim()) { myMsg.value = '取消原因不能为空'; return }
   try {
-    const res = await fetch('/api/reservations/' + id + '/cancel', { method: 'PUT', headers: authHeaders() })
+    const res = await fetch('/api/reservations/' + id + '/cancel', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ reason: reason.trim() }) })
     const data = await res.json(); myMsg.value = data.message
     if (data.code === 200) openMy()
   } catch (e) { myMsg.value = '取消失败' }
+}
+async function cancelApply(id) {
+  const reason = window.prompt('请填写取消申领的原因（必填）：', '')
+  if (reason === null) return
+  if (!reason.trim()) { myApplyMsg.value = '取消原因不能为空'; return }
+  try {
+    const res = await fetch('/api/device-applies/' + id + '/cancel', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ reason: reason.trim() }) })
+    const data = await res.json(); myApplyMsg.value = data.message
+    if (data.code === 200) openMyApply()
+  } catch (e) { myApplyMsg.value = '取消失败' }
 }
 async function openQr(r) {
   qrRes.value = r; myMsg.value = ''
@@ -327,6 +346,54 @@ async function deleteActivity(id) {
   try { const res = await fetch('/api/activities/' + id, { method: 'DELETE', headers: authHeaders() }); const d = await res.json(); adminMsg.value = d.message; if (d.code === 200) loadPublicContent() } catch (e) {}
 }
 
+const VENUE_TYPE_ORDER = ['教室', '报告厅', '体育馆', '实验室', '体育场']
+const venueTypes = computed(() => {
+  const used = new Set(venues.value.map(v => v.type).filter(Boolean))
+  const ordered = VENUE_TYPE_ORDER.filter(t => used.has(t))
+  return ordered.concat([...used].filter(t => !VENUE_TYPE_ORDER.includes(t)))
+})
+const filteredVenues = computed(() => {
+  const kw = venueKeyword.value.trim().toLowerCase()
+  return venues.value.filter(v => {
+    if (venueType.value && v.type !== venueType.value) return false
+    if (!kw) return true
+    return [v.name, v.location, v.description].some(x => (x || '').toLowerCase().includes(kw))
+  })
+})
+const filteredAdminRes = computed(() => {
+  const kw = adminResKeyword.value.trim().toLowerCase()
+  return adminList.value.filter(r => {
+    if (adminResStatus.value && r.status !== adminResStatus.value) return false
+    if (!kw) return true
+    return [r.userName, r.venueName].some(x => (x || '').toLowerCase().includes(kw))
+  })
+})
+const filteredAdminApplies = computed(() => {
+  const kw = adminApplyKeyword.value.trim().toLowerCase()
+  return adminApplies.value.filter(a => {
+    if (adminApplyStatus.value && a.status !== adminApplyStatus.value) return false
+    if (!kw) return true
+    return [a.userName, a.deviceName].some(x => (x || '').toLowerCase().includes(kw))
+  })
+})
+function localToday() {
+  const d = new Date()
+  const p = n => String(n).padStart(2, '0')
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+}
+function isExpired(r) {
+  return (r.status === 'PENDING' || r.status === 'APPROVED') && r.reserveDate && r.reserveDate < localToday()
+}
+function daysSince(ts) {
+  if (!ts) return 0
+  const t = new Date(String(ts).replace(' ', 'T')).getTime()
+  if (isNaN(t)) return 0
+  return Math.floor((Date.now() - t) / 86400000)
+}
+function isOverdue(a) {
+  return a.status === 'APPROVED' && daysSince(a.createTime) >= 7
+}
+
 const statusText = s => ({ PENDING: '待审核', APPROVED: '已通过', REJECTED: '已拒绝', CANCELED: '已取消', CHECKED: '已签到', RETURNED: '已归还' }[s] || s)
 const levelText = l => ({ 1: '普通', 2: '重要', 3: '核心' }[l] || '普通')
 const typeEmoji = t => ({ 教室: '🏫', 报告厅: '🎤', 体育馆: '🏀', 实验室: '🔬', 体育场: '🏃' }[t] || '🏛')
@@ -357,7 +424,7 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
         </div>
       </div>
       <h1>智汇空间</h1>
-      <p>校园科创实训资产调度平台</p>
+      <p>场地与实训设备一体化调度 · 预约审批留痕 · 使用数据可统计</p>
       <div class="hero-tags">
         <span>🏛 场馆预约</span><span>🔧 设备调度</span><span>🚀 科创活动</span><span>📊 统计监管</span>
       </div>
@@ -369,12 +436,27 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
       </div>
     </header>
 
+    <section class="filter-bar">
+      <input v-model="venueKeyword" class="ipt" placeholder="搜索场馆名称 / 位置 / 简介" />
+      <div class="chips">
+        <span class="chip" :class="{ on: venueType === '' }" @click="venueType = ''">全部</span>
+        <span v-for="t in venueTypes" :key="t" class="chip" :class="{ on: venueType === t }" @click="venueType = t">{{ t }}</span>
+      </div>
+      <span class="filter-count">{{ filteredVenues.length }} 个场馆</span>
+    </section>
+
+    <section class="steps">
+      <div class="step"><b>1</b><div><span>选场馆与时段</span><small>按类型筛选，看当天可用时段</small></div></div>
+      <div class="step"><b>2</b><div><span>提交申请</span><small>普通资源即时通过，核心资源待审批</small></div></div>
+      <div class="step"><b>3</b><div><span>签到 / 领取</span><small>按时扫码签到，设备用完登记归还</small></div></div>
+    </section>
+
     <main class="grid">
-      <div v-if="loading" class="tip">加载中...</div>
-      <div v-else-if="error" class="tip error">{{ error }}</div>
-      <div v-else-if="venues.length === 0" class="tip">暂无场馆</div>
-      <article v-for="v in venues" :key="v.id" class="card" @click="openBooking(v)">
-        <div class="cover" :class="'cv' + (v.id % 4)">{{ typeEmoji(v.type) }}</div>
+      <div v-if="loading" class="skeleton"><div class="sk-card"></div><div class="sk-card"></div><div class="sk-card"></div></div>
+      <div v-else-if="error" class="tip error">{{ error }}<br /><button class="btn ghost2 retry" @click="loadVenues">重新加载</button></div>
+      <div v-else-if="filteredVenues.length === 0" class="empty-tip">没有匹配的场馆<br /><b>换个关键词或类型试试</b></div>
+      <article v-for="v in filteredVenues" :key="v.id" class="card" @click="openBooking(v)">
+        <div class="cover" :class="'cv' + (v.id % 4)"><span class="cover-emoji">{{ typeEmoji(v.type) }}</span><span class="cover-label">{{ v.type }}</span></div>
         <div class="card-top">
           <span class="level" :class="'lv' + (v.level || 1)">{{ levelText(v.level) }}级</span>
           <span class="type">{{ v.type }}</span>
@@ -384,22 +466,22 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
         <p class="loc">📍 {{ v.location }}</p>
         <p class="desc">{{ v.description }}</p>
         <div class="time">🕐 {{ v.openTime }} - {{ v.closeTime }}</div>
-        <div class="book-tip">点击预约 →</div>
+        <div class="book-tip">查看时段并预约 →</div>
       </article>
     </main>
 
     <section class="content-sec">
       <div class="sec-col">
-        <h3 class="sec-title">📣 公告</h3>
-        <p v-if="notices.length === 0" class="tip">暂无公告</p>
+        <h3 class="sec-title">📣 公告 <span class="count-pill">{{ notices.length }}</span></h3>
+        <p v-if="notices.length === 0" class="tip">还没有发布公告，管理员可在后台「活动公告」中发布</p>
         <div v-for="n in notices" :key="n.id" class="notice-item">
           <div class="notice-title">{{ n.title }}</div>
           <div class="notice-body">{{ n.content }}</div>
         </div>
       </div>
       <div class="sec-col">
-        <h3 class="sec-title">🚀 科创活动</h3>
-        <p v-if="activities.length === 0" class="tip">暂无活动</p>
+        <h3 class="sec-title">🚀 科创活动 <span class="count-pill">{{ activities.length }}</span></h3>
+        <p v-if="activities.length === 0" class="tip">暂无科创活动，报名开放后会显示在这里</p>
         <div v-for="a in activities" :key="a.id" class="notice-item">
           <div class="notice-title">{{ a.title }}</div>
           <div class="notice-body">{{ a.content }}</div>
@@ -411,10 +493,67 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
       </div>
     </section>
 
+    <section class="roles">
+      <h3 class="sec-title">👥 平台面向的三类角色</h3>
+      <div class="role-grid">
+        <div class="role-card">
+          <b>学生 / 项目成员</b>
+          <p>查看场馆与设备的实时可借量，在线提交预约与申领，扫码签到，使用完毕登记归还与报修。</p>
+        </div>
+        <div class="role-card">
+          <b>社团负责人</b>
+          <p>为社团例会、讲座与赛事申请报告厅、体育馆等核心资源，审批通过后统一组织签到与使用。</p>
+        </div>
+        <div class="role-card">
+          <b>实训中心管理员</b>
+          <p>分级审批预约与申领，维护场馆设备台账，发布活动公告，查看使用统计并导出报表。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="faq">
+      <h3 class="sec-title">❓ 常见问题</h3>
+      <details>
+        <summary>为什么有的场馆预约后要等审批？</summary>
+        <p>场馆按普通、重要、核心三级管理。普通级预约即时通过；重要与核心资源使用紧张，需管理员结合场地安排审核。</p>
+      </details>
+      <details>
+        <summary>同一时段可以重复预约吗？</summary>
+        <p>不能。同一场馆同一天同一时段只允许一条有效预约，被占用时该时段会置灰并标注“已约”。</p>
+      </details>
+      <details>
+        <summary>预约通过了但当天没去会怎样？</summary>
+        <p>预约日期过后仍未签到，状态会显示“已过期”，该时段随即释放，其他人可以再次预约。</p>
+      </details>
+      <details>
+        <summary>设备申领后多久需要归还？</summary>
+        <p>借用超过 7 天未归还，会在“我的申领”和管理后台标红提示；归还时可填写损耗说明，便于管理员判断是否需要报修。</p>
+      </details>
+      <details>
+        <summary>取消预约或申领需要填原因吗？</summary>
+        <p>需要。取消时填写的原因会记录在系统中并同步给管理员，作为资源调度与流程留痕的依据。</p>
+      </details>
+      <details>
+        <summary>设备显示“仅剩”“已借完”是什么意思？</summary>
+        <p>可借数量小于等于 2 时会红色提示“仅剩”，为 0 时显示“已借完”并禁止申领，等待其他同学归还后即可再次申领。</p>
+      </details>
+    </section>
+
+    <footer class="site-foot">
+      <div class="foot-brand"><b>智汇空间</b><span>校园科创实训资产调度平台 V1.0</span></div>
+      <div class="foot-links">
+        <a href="https://gitee.com/cl-liangkun/zhihui-space" target="_blank" rel="noopener">Gitee</a>
+        <a href="https://github.com/cl-liangkun/zhihui-space" target="_blank" rel="noopener">GitHub</a>
+        <span>© 2026 智汇空间</span>
+      </div>
+      <p>面向高校科创实训场景：场馆分级预约、设备申领归还、活动公告与统计监管在同一平台完成。</p>
+    </footer>
+
     <!-- 登录 -->
     <div v-if="showAuth" class="mask" @click.self="showAuth = false">
       <div class="dialog">
         <h2>{{ isRegister ? '注册' : '登录' }}</h2>
+        <p class="auth-sub">{{ isRegister ? '注册后可预约场馆、申领实训设备、报名科创活动' : '登录后可预约场馆、申领设备、查看审批进度' }}</p>
         <input v-model="form.username" class="ipt" placeholder="用户名" />
         <input v-model="form.password" class="ipt" type="password" placeholder="密码" />
         <input v-if="isRegister" v-model="form.nickname" class="ipt" placeholder="昵称（可选）" />
@@ -455,18 +594,22 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
       <div class="dialog wide">
         <h2>我的预约</h2>
         <p v-if="myMsg" class="msg ok-msg">{{ myMsg }}</p>
-        <p v-if="myList.length === 0" class="tip">还没有预约</p>
+        <div v-if="myList.length === 0" class="empty-card">
+          <b>还没有预约</b>
+          <span>回到首页选择场馆，点击卡片进入预约窗口，挑一个空闲时段提交即可。</span>
+        </div>
         <ul class="mylist">
           <li v-for="r in myList" :key="r.id">
             <span class="level small" :class="'lv' + (r.venueLevel || 1)">{{ levelText(r.venueLevel) }}</span>
             <span class="mi">{{ r.venueName }}</span>
             <span class="mi">{{ r.reserveDate }} {{ r.slotName }}</span>
-            <span class="badge">{{ statusText(r.status) }}</span>
-            <button v-if="r.status === 'APPROVED'" class="link ok" @click="openQr(r)">签到码</button>
+            <span class="badge" :class="{ over: isExpired(r), done: r.status === 'CHECKED' }">{{ isExpired(r) ? '已过期' : statusText(r.status) }}</span>
+            <button v-if="r.status === 'APPROVED' && !isExpired(r)" class="link ok" @click="openQr(r)">签到码</button>
             <span v-if="r.purpose || r.projectName || r.attendees" style="color:#888;font-size:12px;flex-basis:100%;">
               用途：{{ r.purpose || '—' }} · 人数：{{ r.attendees || 0 }}{{ r.projectName ? ' · 项目：' + r.projectName : '' }}
             </span>
             <span v-if="r.status === 'REJECTED' && r.rejectReason" style="color:#e74c3c;font-size:12px;flex-basis:100%;">驳回理由：{{ r.rejectReason }}</span>
+            <span v-if="r.status === 'CANCELED' && r.cancelReason" class="reason-line">取消原因：{{ r.cancelReason }}</span>
             <button v-if="r.status === 'PENDING' || r.status === 'APPROVED'" class="link" @click="cancelRes(r.id)">取消</button>
           </li>
         </ul>
@@ -490,6 +633,7 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
     <div v-if="showDevices" class="mask" @click.self="showDevices = false">
       <div class="dialog wide">
         <h2>实训设备库</h2>
+        <div class="notice-strip">📌 借用须知：按时归还 · 损坏请在设备卡片上提交报修 · 借用超过 7 天会在「我的申领」标记超期</div>
         <p v-if="applyMsg" class="msg ok-msg">{{ applyMsg }}</p>
         <div class="devgrid">
           <div v-for="d in devices" :key="d.id" class="devcard">
@@ -526,14 +670,20 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
       <div class="dialog wide">
         <h2>我的申领</h2>
         <p v-if="myApplyMsg" class="msg ok-msg">{{ myApplyMsg }}</p>
-        <p v-if="myApplies.length === 0" class="tip">还没有申领</p>
+        <div v-if="myApplies.length === 0" class="empty-card">
+          <b>还没有申领</b>
+          <span>打开「设备库」查看可借数量，点击申领并填写用途，审批通过后即可领取。</span>
+        </div>
         <ul class="mylist">
           <li v-for="a in myApplies" :key="a.id">
             <span class="mi strong">{{ a.deviceName }}</span>
             <span class="mi">× {{ a.quantity }}</span>
             <span class="mi">{{ a.reason }}</span>
-            <span class="badge">{{ statusText(a.status) }}</span>
+            <span class="badge" :class="{ over: isOverdue(a) }">{{ isOverdue(a) ? '借用超期' : statusText(a.status) }}</span>
             <button v-if="a.status === 'APPROVED'" class="link ok" @click="returnApply(a.id)">归还</button>
+            <button v-if="a.status === 'PENDING'" class="link" @click="cancelApply(a.id)">取消</button>
+            <span v-if="a.status === 'APPROVED' && isOverdue(a)" class="reason-line">已借用 {{ daysSince(a.createTime) }} 天，请尽快归还</span>
+            <span v-if="a.status === 'CANCELED' && a.cancelReason" class="reason-line">取消原因：{{ a.cancelReason }}</span>
           </li>
         </ul>
         <div class="dialog-actions"><button class="btn ghost2" @click="showMyApply = false">关闭</button></div>
@@ -644,18 +794,31 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
         </div>
 
         <div v-if="adminTab === 'reserve'">
-          <p v-if="adminList.length === 0" class="tip">暂无预约</p>
+          <div class="filter-bar small">
+            <select v-model="adminResStatus" class="ipt">
+              <option value="">全部状态</option>
+              <option value="PENDING">待审核</option>
+              <option value="APPROVED">已通过</option>
+              <option value="REJECTED">已拒绝</option>
+              <option value="CANCELED">已取消</option>
+              <option value="CHECKED">已签到</option>
+            </select>
+            <input v-model="adminResKeyword" class="ipt" placeholder="搜索申请人 / 场馆" />
+            <span class="filter-count">共 {{ filteredAdminRes.length }} 条</span>
+          </div>
+          <p v-if="filteredAdminRes.length === 0" class="tip">没有符合条件的预约</p>
           <ul class="mylist">
-            <li v-for="r in adminList" :key="r.id">
+            <li v-for="r in filteredAdminRes" :key="r.id">
               <span class="level small" :class="'lv' + (r.venueLevel || 1)">{{ levelText(r.venueLevel) }}</span>
               <span class="mi strong">{{ r.userName }}</span>
               <span class="mi">{{ r.venueName }}</span>
               <span class="mi">{{ r.reserveDate }} {{ r.slotName }}</span>
-              <span class="badge">{{ statusText(r.status) }}</span>
-              <template v-if="r.status === 'PENDING'">
+              <span class="badge" :class="{ over: isExpired(r), done: r.status === 'CHECKED' }">{{ isExpired(r) ? '已过期' : statusText(r.status) }}</span>
+              <template v-if="r.status === 'PENDING' && !isExpired(r)">
                 <button class="link ok" @click="audit(r.id, 'APPROVED')">通过</button>
                 <button class="link" @click="doReject(r.id)">拒绝</button>
               </template>
+              <span v-if="r.status === 'CANCELED' && r.cancelReason" class="reason-line">取消原因：{{ r.cancelReason }}</span>
             </li>
           </ul>
         </div>
@@ -698,17 +861,31 @@ onMounted(() => { loadVenues(); loadPublicContent(); loadUnread() })
         </div>
 
         <div v-if="adminTab === 'apply'">
-          <p v-if="adminApplies.length === 0" class="tip">暂无申领</p>
+          <div class="filter-bar small">
+            <select v-model="adminApplyStatus" class="ipt">
+              <option value="">全部状态</option>
+              <option value="PENDING">待审核</option>
+              <option value="APPROVED">已通过</option>
+              <option value="REJECTED">已拒绝</option>
+              <option value="CANCELED">已取消</option>
+              <option value="RETURNED">已归还</option>
+            </select>
+            <input v-model="adminApplyKeyword" class="ipt" placeholder="搜索申请人 / 设备" />
+            <span class="filter-count">共 {{ filteredAdminApplies.length }} 条</span>
+          </div>
+          <p v-if="filteredAdminApplies.length === 0" class="tip">没有符合条件的申领</p>
           <ul class="mylist">
-            <li v-for="a in adminApplies" :key="a.id">
+            <li v-for="a in filteredAdminApplies" :key="a.id">
               <span class="mi strong">{{ a.userName }}</span>
               <span class="mi">{{ a.deviceName }} × {{ a.quantity }}</span>
               <span class="mi">{{ a.reason }}</span>
-              <span class="badge">{{ statusText(a.status) }}</span>
+              <span class="badge" :class="{ over: isOverdue(a) }">{{ isOverdue(a) ? '借用超期' : statusText(a.status) }}</span>
               <template v-if="a.status === 'PENDING'">
                 <button class="link ok" @click="auditApply(a.id, 'APPROVED')">通过</button>
                 <button class="link" @click="auditApply(a.id, 'REJECTED')">拒绝</button>
               </template>
+              <span v-if="a.status === 'APPROVED' && isOverdue(a)" class="reason-line">已借用 {{ daysSince(a.createTime) }} 天未归还</span>
+              <span v-if="a.status === 'CANCELED' && a.cancelReason" class="reason-line">取消原因：{{ a.cancelReason }}</span>
             </li>
           </ul>
         </div>
@@ -739,10 +916,13 @@ body { font-family: 'Microsoft YaHei','PingFang SC','Segoe UI',sans-serif; backg
 .logo { font-size: 20px; font-weight: 700; letter-spacing: 1px; }
 .auth-area { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hello { font-size: 14px; opacity: .95; }
-.hero h1 { text-align: center; font-size: 34px; letter-spacing: 2px; margin-top: 24px; }
+.hero h1 { text-align: center; font-size: 34px; letter-spacing: 2px; margin-top: 24px; text-shadow: 0 6px 24px rgba(20,40,90,.28); }
+.hero::before, .hero::after { content: ''; position: absolute; border-radius: 50%; pointer-events: none; }
+.hero::before { width: 340px; height: 340px; top: -140px; right: -90px; background: radial-gradient(circle, rgba(255,255,255,.38), transparent 68%); }
+.hero::after { width: 280px; height: 280px; bottom: -130px; left: -70px; background: radial-gradient(circle, rgba(0,255,200,.28), transparent 68%); }
 .hero p { text-align: center; margin-top: 8px; opacity: .9; font-size: 15px; }
 .btn { border: none; cursor: pointer; border-radius: 12px; padding: 9px 16px; font-size: 14px; background: #fff; color: #5b8def; font-weight: 600; transition: transform .15s ease, box-shadow .15s ease, opacity .15s; box-shadow: 0 4px 12px rgba(91,141,239,.18); }
-.btn:hover { opacity: .85; }
+.btn:hover { transform: translateY(-1px); opacity: .95; box-shadow: 0 8px 18px rgba(91,141,239,.28); }
 .btn.ghost { background: rgba(255,255,255,.22); color: #fff; }
 .btn.admin { background: #fff5e0; color: #d68b00; }
 .btn.full { width: 100%; margin-top: 8px; background: #2b8ff5; color: #fff; padding: 11px; }
@@ -762,7 +942,8 @@ body { font-family: 'Microsoft YaHei','PingFang SC','Segoe UI',sans-serif; backg
 .time { font-size: 13px; color: #2b8ff5; }
 .book-tip { font-size: 12px; color: #2b8ff5; margin-top: 12px; text-align: right; opacity: 0; transition: opacity .18s; }
 .card:hover .book-tip { opacity: 1; }
-.level { font-size: 12px; padding: 3px 10px; border-radius: 8px; font-weight: 600; }
+.level { font-size: 12px; padding: 3px 10px; border-radius: 8px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
+.level::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
 .level.small { font-size: 11px; padding: 2px 8px; }
 .lv1 { background: #eef7ee; color: #43a047; } .lv2 { background: #fff4e5; color: #ef8b00; } .lv3 { background: #ffe8e8; color: #e74c3c; }
 .lvtxt1 { color: #43a047; } .lvtxt2 { color: #ef8b00; } .lvtxt3 { color: #e74c3c; }
@@ -833,7 +1014,7 @@ body { font-family: 'Microsoft YaHei','PingFang SC','Segoe UI',sans-serif; backg
 .status-tag { background: #e8f4ff; color: #2b8ff5; padding: 4px 12px; border-radius: 8px; font-size: 13px; }
 .hero-tags { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .hero-tags span { background: rgba(255,255,255,.18); padding: 5px 12px; border-radius: 20px; font-size: 13px; }
-.cover { height: 86px; border-radius: 12px; margin-bottom: 14px; display: flex; align-items: center; justify-content: center; font-size: 36px; }
+.cover { position: relative; height: 86px; border-radius: 12px; margin-bottom: 14px; display: flex; align-items: center; justify-content: center; font-size: 36px; overflow: hidden; }
 .cv0 { background: linear-gradient(135deg,#dbe8ff,#eef4ff); }
 .cv1 { background: linear-gradient(135deg,#e3f6ee,#f0fbf6); }
 .cv2 { background: linear-gradient(135deg,#fff0e0,#fff8ef); }
@@ -842,4 +1023,59 @@ body { font-family: 'Microsoft YaHei','PingFang SC','Segoe UI',sans-serif; backg
 .hero-stats div { text-align: center; }
 .hero-stats b { display: block; font-size: 26px; font-weight: 800; line-height: 1.1; }
 .hero-stats span { font-size: 12px; opacity: .85; }
+.filter-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #fff; border-radius: 14px; padding: 12px 14px; margin-bottom: 20px; box-shadow: 0 8px 22px -16px rgba(31,45,61,.28); }
+.filter-bar .ipt { flex: 1; min-width: 220px; margin-bottom: 0; }
+.filter-bar.small { padding: 10px 12px; margin: 10px 0 12px; box-shadow: none; background: #f8fafc; }
+.filter-bar.small .ipt { min-width: 130px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { cursor: pointer; font-size: 12px; padding: 5px 12px; border-radius: 20px; background: #eef4ff; color: #4b6cb5; transition: background .15s; }
+.chip:hover { background: #dfeaff; }
+.chip.on, .chip.on:hover { background: #2b8ff5; color: #fff; }
+.filter-count { font-size: 12px; color: #8896a6; }
+.empty-tip { grid-column: 1 / -1; text-align: center; padding: 56px 0; color: #8896a6; font-size: 15px; line-height: 2; }
+.empty-tip b { color: #4b6cb5; }
+.badge.over { background: #fdecea; color: #d93025; }
+.badge.done { background: #eef2f7; color: #7a869a; }
+.reason-line { color: #d93025; font-size: 12px; flex-basis: 100%; }
+.cover-emoji { transition: transform .3s cubic-bezier(.2,.8,.2,1); }
+.card:hover .cover-emoji { transform: scale(1.1); }
+.cover-label { position: absolute; right: 12px; bottom: 10px; font-size: 12px; padding: 2px 10px; border-radius: 20px; background: rgba(255,255,255,.72); color: #5b6472; }
+.skeleton { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 22px; }
+.sk-card { height: 262px; border-radius: 18px; background: linear-gradient(90deg,#eef2f7 25%,#f7fafd 37%,#eef2f7 63%); background-size: 400% 100%; animation: shimmer 1.2s ease infinite; }
+@keyframes shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+.retry { display: inline-block; margin-top: 12px; padding: 8px 18px; }
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 0 0 26px; }
+.step { display: flex; gap: 12px; align-items: flex-start; background: #fff; border-radius: 14px; padding: 16px 18px; box-shadow: 0 8px 22px -18px rgba(31,45,61,.24); }
+.step b { width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #fff; background: linear-gradient(135deg,#5b8def,#6a5cff); }
+.step span { display: block; font-size: 14px; font-weight: 600; color: #2c3e50; }
+.step small { display: block; margin-top: 4px; font-size: 12px; color: #8896a6; line-height: 1.55; }
+.site-foot { margin-top: 40px; padding-top: 20px; border-top: 1px solid #e6ecf3; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; color: #8896a6; font-size: 13px; }
+.foot-brand b { color: #2c3e50; font-size: 15px; margin-right: 10px; }
+.site-foot p { flex-basis: 100%; font-size: 12px; color: #9aa7b5; line-height: 1.6; }
+.foot-links { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.foot-links a { color: #4b6cb5; text-decoration: none; }
+.foot-links a:hover { text-decoration: underline; }
+@media (max-width: 720px) { .steps { grid-template-columns: 1fr; } .site-foot { align-items: flex-start; } }
+.count-pill { display: inline-block; min-width: 20px; padding: 1px 8px; border-radius: 20px; background: #e8f4ff; color: #2b8ff5; font-size: 12px; font-weight: 600; text-align: center; vertical-align: middle; }
+.auth-sub { text-align: center; color: #8896a6; font-size: 12px; line-height: 1.6; margin: -6px 0 14px; }
+.notice-strip { background: #fff8e6; color: #a06a00; border: 1px solid #ffe6b3; border-radius: 10px; padding: 9px 12px; font-size: 12px; line-height: 1.6; margin-bottom: 14px; }
+.empty-card { text-align: center; padding: 34px 16px; background: #f8fafc; border-radius: 12px; }
+.empty-card b { display: block; color: #2c3e50; font-size: 15px; margin-bottom: 8px; }
+.empty-card span { color: #8896a6; font-size: 13px; line-height: 1.7; }
+.roles { margin-top: 34px; }
+.role-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.role-card { background: #fff; border-radius: 14px; padding: 20px; box-shadow: 0 8px 24px -20px rgba(31,45,61,.3); }
+.role-card b { display: block; font-size: 15px; color: #2c3e50; margin-bottom: 8px; }
+.role-card b::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: linear-gradient(135deg,#5b8def,#6a5cff); margin-right: 8px; vertical-align: middle; }
+.role-card p { font-size: 13px; color: #7a869a; line-height: 1.75; }
+.faq { margin-top: 30px; background: #fff; border-radius: 14px; padding: 20px; box-shadow: 0 4px 18px rgba(0,0,0,.06); }
+.faq .sec-title { margin-bottom: 8px; }
+.faq details { border-bottom: 1px solid #f0f3f7; padding: 12px 2px; }
+.faq details:last-child { border-bottom: none; padding-bottom: 2px; }
+.faq summary { cursor: pointer; font-size: 14px; color: #2c3e50; font-weight: 600; list-style: none; display: flex; align-items: center; gap: 8px; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::before { content: '+'; width: 18px; height: 18px; border-radius: 6px; background: #e8f4ff; color: #2b8ff5; font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.faq details[open] summary::before { content: '−'; }
+.faq details p { margin: 10px 0 2px 26px; font-size: 13px; color: #7a869a; line-height: 1.8; }
+@media (max-width: 720px) { .role-grid { grid-template-columns: 1fr; } }
 </style>

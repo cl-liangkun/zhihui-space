@@ -125,6 +125,7 @@ public class ReservationService {
             m.put("projectName", r.getProjectName());
             m.put("status", r.getStatus());
             m.put("rejectReason", r.getRejectReason() == null ? "" : r.getRejectReason());
+            m.put("cancelReason", r.getCancelReason() == null ? "" : r.getCancelReason());
             m.put("qrToken", r.getQrToken() == null ? "" : r.getQrToken());
             m.put("createTime", r.getCreateTime() == null ? "" : r.getCreateTime().toString());
             out.add(m);
@@ -132,7 +133,7 @@ public class ReservationService {
         return out;
     }
 
-    public Map<String, Object> cancel(Long userId, Long id) {
+    public Map<String, Object> cancel(Long userId, Long id, String reason) {
         Map<String, Object> res = new HashMap<>();
         Reservation r = reservationMapper.selectById(id);
         if (r == null || !r.getUserId().equals(userId)) {
@@ -145,7 +146,13 @@ public class ReservationService {
             res.put("message", "当前状态不能取消");
             return res;
         }
+        if (reason == null || reason.isBlank()) {
+            res.put("code", 400);
+            res.put("message", "请填写取消原因");
+            return res;
+        }
         r.setStatus("CANCELED");
+        r.setCancelReason(reason.trim());
         reservationMapper.updateById(r);
         res.put("code", 200);
         res.put("message", "已取消预约");
@@ -191,6 +198,7 @@ public class ReservationService {
             m.put("projectName", r.getProjectName());
             m.put("status", r.getStatus());
             m.put("rejectReason", r.getRejectReason() == null ? "" : r.getRejectReason());
+            m.put("cancelReason", r.getCancelReason() == null ? "" : r.getCancelReason());
             m.put("createTime", r.getCreateTime() == null ? "" : r.getCreateTime().toString());
             out.add(m);
         }

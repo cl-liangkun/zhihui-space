@@ -49,9 +49,11 @@ if [ ! -f "$DB_PWD_FILE" ]; then
   mysql --default-character-set=utf8mb4 zhihui_space < "$APP_DIR/sql/upgrade_level.sql"
   mysql --default-character-set=utf8mb4 zhihui_space < "$APP_DIR/sql/upgrade_platform.sql"
   mysql --default-character-set=utf8mb4 zhihui_space < "$APP_DIR/sql/upgrade_extra.sql"
+  mysql --default-character-set=utf8mb4 --force zhihui_space < "$APP_DIR/sql/upgrade_cancel.sql" || true
   echo "数据库初始化完成，MySQL root 密码保存在 $DB_PWD_FILE"
 else
-  echo "数据库已初始化过，跳过"
+  echo "数据库已初始化过，执行增量脚本（已存在的列会被自动忽略）..."
+  mysql --default-character-set=utf8mb4 --force zhihui_space < "$APP_DIR/sql/upgrade_cancel.sql" 2>/dev/null || true
 fi
 DB_PWD=$(cat "$DB_PWD_FILE")
 

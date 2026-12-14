@@ -112,6 +112,7 @@ public class DeviceService {
             m.put("reason", a.getReason());
             m.put("status", a.getStatus());
             m.put("damageNote", a.getDamageNote());
+            m.put("cancelReason", a.getCancelReason() == null ? "" : a.getCancelReason());
             m.put("createTime", a.getCreateTime() == null ? "" : a.getCreateTime().toString());
             m.put("returnTime", a.getReturnTime() == null ? "" : a.getReturnTime().toString());
             out.add(m);
@@ -177,6 +178,33 @@ public class DeviceService {
         applyMapper.updateById(a);
         res.put("code", 200);
         res.put("message", "已归还");
+        return res;
+    }
+
+    @Transactional
+    public Map<String, Object> cancelApply(Long userId, Long id, String reason) {
+        Map<String, Object> res = new HashMap<>();
+        DeviceApply a = applyMapper.selectById(id);
+        if (a == null || !a.getUserId().equals(userId)) {
+            res.put("code", 404);
+            res.put("message", "申领不存在");
+            return res;
+        }
+        if (!"PENDING".equals(a.getStatus())) {
+            res.put("code", 400);
+            res.put("message", "只有待审核的申领才能取消");
+            return res;
+        }
+        if (reason == null || reason.isBlank()) {
+            res.put("code", 400);
+            res.put("message", "请填写取消原因");
+            return res;
+        }
+        a.setStatus("CANCELED");
+        a.setCancelReason(reason.trim());
+        applyMapper.updateById(a);
+        res.put("code", 200);
+        res.put("message", "已取消申领");
         return res;
     }
 }

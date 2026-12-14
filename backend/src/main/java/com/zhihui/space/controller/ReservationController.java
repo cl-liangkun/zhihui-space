@@ -72,12 +72,14 @@ public class ReservationController {
 
     @PutMapping("/reservations/{id}/cancel")
     public Map<String, Object> cancel(@RequestHeader(value = "Authorization", required = false) String auth,
-                                      @PathVariable Long id) {
+                                      @PathVariable Long id,
+                                      @RequestBody(required = false) Map<String, String> body) {
         Long userId = uid(auth);
         if (userId == null) {
             return needLogin();
         }
-        return reservationService.cancel(userId, id);
+        String reason = body == null ? "" : body.get("reason");
+        return reservationService.cancel(userId, id, reason);
     }
 
     @PostMapping("/reservations/{id}/checkin")
